@@ -1,0 +1,20 @@
+# Perp Structural Alpha Engine
+
+Current status: **IMPLEMENTATION / RESEARCH**  
+Live trading: **DISABLED**  
+Alpha: **NOT VALIDATED**  
+Data collection: **NOT STARTED**
+
+The Phase 1 design is intentionally small: NautilusTrader remains the eventual runtime; this repository owns domain contracts, fair/feature research, one-sided quote policy, a fail-closed risk gate, durable causal ledger, hedge state machine, markout/PnL attribution, and admission evidence. Native venue adapters are not reimplemented here.
+
+No module in this repository requests credentials or contacts a private venue. The only execution adapter shipped here is an in-memory fixture. Synthetic quote/fill results are diagnostics and never realized PnL.
+
+```powershell
+python -m pip install -e .
+python -m perp_alpha.cli validate-config
+python -m perp_alpha.cli run-shadow
+python -m pytest
+```
+
+All future market datasets and durable ledger files must resolve under `E:\CryptoResearchDataLake` via `CRYPTO_RESEARCH_DATA_ROOT`; invalid or unwritable roots fail closed.
+

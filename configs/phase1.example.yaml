@@ -1,0 +1,30 @@
+{
+  "runtime": {
+    "mode": "RESEARCH",
+    "enable_live_execution": false
+  },
+  "symbols": ["BTC-PERP"],
+  "fair": {
+    "contributors": ["binance", "hyperliquid"],
+    "minimum_contributors": 2,
+    "max_age_ms": 1000
+  },
+  "maker": {"venue": "lighter"},
+  "hedge": {"primary": "binance"},
+  "risk": {
+    "max_unhedged_notional": 100.0,
+    "max_unhedged_age_ms": 2000,
+    "max_order_notional": 100.0
+  },
+  "quote_policy": {"minimum_edge_bps": 5.0},
+  "storage": {
+    "data_root": "E:\\CryptoResearchDataLake",
+    "ledger_path": "health/perp_structural_alpha/ledger.sqlite3"
+  },
+  "admission": {
+    "min_cycles": 1000,
+    "min_sessions": 20,
+    "min_oos_sessions": 5,
+    "confidence_threshold": 0.95
+  }
+}
