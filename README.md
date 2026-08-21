@@ -17,6 +17,7 @@ python -m pip install -e .
 python -m perp_alpha.cli validate-config
 python -m perp_alpha.cli run-shadow
 python -m perp_alpha.cli collect-public --fixture --iterations 2
+python -m perp_alpha.cli collect-continuous --fixture --iterations 2
 python -m perp_alpha.cli replay-health --path <lighter.jsonl> <binance.jsonl> <hyperliquid.jsonl>
 python -m perp_alpha.cli run-paper --config configs/paper.example.yaml
 python -m pytest
@@ -41,3 +42,11 @@ Hyperliquid L2 parsers preserve venue sequence fields when present; a missing
 sequence remains `UNKNOWN` and blocks health readiness. Reconnects receive a
 new session id, so replay does not mistake a legitimate reset for an
 in-session gap, while the disconnect itself still blocks that collector run.
+
+`collect-continuous` is the bounded supervisor for the research lake. Its
+dataset contract covers `bbo`, `l2`, `trades`, `mark_index`, `funding`,
+`open_interest`, `fees`, and `instrument_metadata`; each record preserves
+`ts_exchange`, `ts_receive`, `available_at`, sequence provenance, session id,
+and the full venue payload. The command requires an injected Nautilus dataset
+stream for non-fixture collection and never starts an unbounded process by
+itself.

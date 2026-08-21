@@ -17,6 +17,13 @@ malformed records, in-session sequence gaps, unknown sequence health and
 missing venues remain visible and block the replay gate. REST BBO sources are
 observation-only and intentionally remain `UNKNOWN` for sequence health.
 
+`ContinuousResearchCollector` is the bounded writer for the research lake. It
+partitions raw and normalized `bbo`, `l2`, `trades`, `mark_index`, `funding`,
+`open_interest`, `fees`, and `instrument_metadata` observations by venue and
+UTC date, and emits a manifest with counts, failures, gaps, unknown health,
+and missing datasets. It does not backfill, zero-fill, or start an unbounded
+process.
+
 The strategy layer has no Binance REST, Lighter signer, or Hyperliquid payload knowledge. It consumes domain contracts. Nautilus is the future runtime provider for event bus, clock, cache, portfolio, order lifecycle and single-venue reconciliation; the custom modules here cover only cross-venue semantics.
 
 Phase 1 is BTC-PERP only: Binance and Hyperliquid are fair contributors, Lighter is maker, and Binance is primary hedge. `ShadowRuntime` produces quote decisions but has no order side effect.

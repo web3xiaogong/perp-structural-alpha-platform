@@ -17,6 +17,7 @@ from perp_alpha.ledger.repository import LedgerRepository
 from perp_alpha.market_data.collector import BinanceBookTickerSource, HyperliquidL2Source, PublicMarketCollector, PublicSnapshotSource
 from perp_alpha.market_data.normalizer import MarketDataNormalizer, RawMarketEvent
 from perp_alpha.market_data.replay import MarketReplay
+from perp_alpha.market_data.continuous import ContinuousResearchCollector, DatasetObservation
 from perp_alpha.risk.gate import RiskGate, RiskLimits
 from perp_alpha.runtime.paper import PaperRuntime
 from perp_alpha.runtime.shadow import ShadowRuntime
@@ -35,6 +36,11 @@ def _parser() -> argparse.ArgumentParser:
     collect.add_argument("--iterations", type=int, default=1)
     collect.add_argument("--interval-s", type=float, default=0.0)
     collect.add_argument("--fixture", action="store_true", help="use deterministic fixture sources; no network")
+    continuous = sub.add_parser("collect-continuous")
+    continuous.add_argument("--config", default="configs/phase1.example.yaml")
+    continuous.add_argument("--iterations", type=int, default=1)
+    continuous.add_argument("--interval-s", type=float, default=0.0)
+    continuous.add_argument("--fixture", action="store_true", help="write deterministic multi-dataset fixture only")
     replay = sub.add_parser("replay-health")
     replay.add_argument("--path", required=True, nargs="+")
     replay.add_argument("--expected-venue", action="append", dest="expected_venues", choices=[venue.value for venue in Venue], default=None)
@@ -132,6 +138,51 @@ def main(argv: list[str] | None = None) -> int:
         manifest = PublicMarketCollector(config.data_root, sources).run(args.iterations, args.interval_s)
         collection_status = "PASS" if manifest["health_ready"] else "BLOCKED"
         print(json.dumps({"status": collection_status, **manifest}, indent=2, default=str))
+        return 0 if manifest["health_ready"] else 1
+    if args.command == "collect-continuous":
+        config = load_config(args.config)
+        errors = validate_config(config)
+        if errors:
+            print(json.dumps({"status": "BLOCKED", "errors": errors}))
+            return 1
+        if not args.fixture:
+            print(json.dumps({"status": "BLOCKED", "reason": "requires injected Nautilus dataset stream; use --fixture for bounded schema smoke"}, indent=2))
+            return 1
+
+        class FixtureDatasetSource:
+            def __init__(self, dataset: str, venue: Venue, symbol: str, sequence_required: bool = True) -> None:
+                self.dataset, self.venue, self.symbol = dataset, venue, symbol
+                self.sequence = 0
+                self.sequence_required = sequence_required
+
+            def fetch(self, receive_ts: int | None = None) -> DatasetObservation:
+                ts = receive_ts or utc_now_ms()
+                self.sequence += 1
+                return DatasetObservation(
+                    dataset=self.dataset,
+                    venue=self.venue,
+                    symbol=self.symbol,
+                    ts_exchange=ts,
+                    ts_receive=ts,
+                    sequence=self.sequence if self.sequence_required else None,
+                    payload={"fixture": True, "dataset": self.dataset, "sequence": self.sequence},
+                    sequence_required=self.sequence_required,
+                )
+
+        datasets = ("bbo", "l2", "trades", "mark_index", "funding", "open_interest", "fees", "instrument_metadata")
+        dataset_sources = [
+            FixtureDatasetSource(dataset, venue, "BTC-PERP", sequence_required=dataset not in {"fees", "instrument_metadata"})
+            for venue in (Venue.LIGHTER, Venue.BINANCE, Venue.HYPERLIQUID)
+            for dataset in datasets
+        ]
+        collector = ContinuousResearchCollector(
+            config.data_root,
+            dataset_sources,
+            slug="perp_structural_alpha_fixture",
+            expected_datasets=datasets,
+        )
+        manifest = collector.run(args.iterations, args.interval_s)
+        print(json.dumps({"status": "PASS" if manifest["health_ready"] else "BLOCKED", **manifest}, indent=2, default=str))
         return 0 if manifest["health_ready"] else 1
     if args.command == "run-paper":
         config = load_config(args.config)
