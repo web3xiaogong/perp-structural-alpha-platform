@@ -55,15 +55,15 @@ class GenericNautilusDatasetParser:
     readiness gate rather than being inferred.
     """
 
-    def __init__(self, dataset: str, venue: Venue, symbol: str) -> None:
+    def __init__(self, dataset: str, venue: Venue, symbol: str, sequence_required: bool = True) -> None:
         self.dataset = dataset
         self.venue = venue
         self.symbol = symbol
-        self.sequence_required = True
+        self.sequence_required = sequence_required
 
     @classmethod
     def snapshot(cls, dataset: str, venue: Venue, symbol: str) -> "GenericNautilusDatasetParser":
-        parser = cls(dataset, venue, symbol)
+        parser = cls(dataset, venue, symbol, sequence_required=False)
         parser.sequence_required = False
         return parser
 
@@ -72,7 +72,11 @@ class GenericNautilusDatasetParser:
         ts_exchange = _int_or_none(_first(values, "ts_exchange", "ts_event", "timestamp", "E", "time"))
         sequence = _int_or_none(_first(values, "sequence", "seq", "update_id", "u"))
         previous = _int_or_none(_first(values, "previous_sequence", "prev_sequence", "pu"))
-        symbol = str(_first(values, "symbol", "instrument_id", "coin", default=self.symbol))
+        # ``instrument_id`` is retained in the payload as venue-qualified
+        # provenance; it is not the configured research symbol.  Falling back
+        # to it made native source keys drift (e.g. BTCUSDT-PERP.BINANCE) and
+        # falsely reported missing venue coverage.
+        symbol = str(_first(values, "symbol", "coin", default=self.symbol))
         event_payload = _json_safe(values)
         return DatasetObservation(
             dataset=self.dataset,
@@ -209,19 +213,11 @@ class ContinuousResearchCollector:
     def collect_once(self, now_ms: int | None = None) -> None:
         receive_ts = now_ms or utc_now_ms()
         for source in self.sources:
-            key = source.dataset
-            source_key = self._source_key(source)
             try:
                 observation = source.fetch(receive_ts)
-                self._write_observation(observation)
-                self.counts[key] = self.counts.get(key, 0) + 1
-                self.source_counts[source_key] = self.source_counts.get(source_key, 0) + 1
+                self.ingest(observation)
             except Exception as exc:  # keep other datasets collecting
-                self.failures[key] = self.failures.get(key, 0) + 1
-                self.source_failures[source_key] = self.source_failures.get(source_key, 0) + 1
-                tracker = self._tracker(source.venue, source.dataset, source.symbol)
-                health = tracker.disconnected(f"collector_error:{type(exc).__name__}")
-                self._write_health(source.venue, source.dataset, source.symbol, receive_ts, health, str(exc), getattr(source, "session_id", self.session_id))
+                self._record_failure(source, receive_ts, exc)
 
     def run(self, iterations: int = 1, interval_s: float = 0.0) -> dict[str, Any]:
         if iterations <= 0:
@@ -230,6 +226,31 @@ class ContinuousResearchCollector:
             self.collect_once()
             if index + 1 < iterations and interval_s > 0:
                 time.sleep(interval_s)
+        return self.finalize()
+
+    def ingest(self, observation: DatasetObservation) -> bool:
+        """Ingest one event from a native Nautilus actor callback."""
+
+        key = observation.dataset
+        source_key = f"{observation.venue.value}:{observation.dataset}:{observation.symbol}"
+        self.counts.setdefault(key, 0)
+        self.failures.setdefault(key, 0)
+        self.source_counts.setdefault(source_key, 0)
+        self.source_failures.setdefault(source_key, 0)
+        try:
+            self._write_observation(observation)
+        except Exception as exc:
+            self.failures[key] += 1
+            self.source_failures[source_key] += 1
+            tracker = self._tracker(observation.venue, observation.dataset, observation.symbol)
+            health = tracker.disconnected(f"ingest_error:{type(exc).__name__}")
+            self._write_health(observation.venue, observation.dataset, observation.symbol, observation.ts_receive, health, str(exc), observation.session_id or self.session_id)
+            return False
+        self.counts[key] += 1
+        self.source_counts[source_key] += 1
+        return True
+
+    def finalize(self, metadata: Mapping[str, Any] | None = None) -> dict[str, Any]:
         finished = utc_now_ms()
         datasets = sorted(dataset for dataset, count in self.counts.items() if count > 0)
         venues = sorted({source.venue.value for source in self.sources})
@@ -266,9 +287,24 @@ class ContinuousResearchCollector:
             "research_only": True,
             "orders_submitted": False,
         }
+        if metadata:
+            manifest.update(dict(metadata))
         path = self.paths.health / "manifests" / f"continuous-{self.started_at}.json"
+        quality_path = self.paths.health / "reports" / f"continuous-quality-{self.started_at}.json"
+        quality = build_quality_report(manifest)
+        _append_json(quality_path, quality)
+        manifest["quality_report_path"] = str(quality_path)
         _append_json(path, manifest)
         return manifest
+
+    def _record_failure(self, source: ResearchDatasetSource, receive_ts: int, exc: Exception) -> None:
+        key = source.dataset
+        source_key = self._source_key(source)
+        self.failures[key] = self.failures.get(key, 0) + 1
+        self.source_failures[source_key] = self.source_failures.get(source_key, 0) + 1
+        tracker = self._tracker(source.venue, source.dataset, source.symbol)
+        health = tracker.disconnected(f"collector_error:{type(exc).__name__}")
+        self._write_health(source.venue, source.dataset, source.symbol, receive_ts, health, str(exc), getattr(source, "session_id", self.session_id))
 
     def _write_observation(self, observation: DatasetObservation) -> None:
         session_id = observation.session_id or self.session_id
@@ -335,6 +371,75 @@ def _append_json(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(payload, sort_keys=True, default=_json_default) + "\n")
+
+
+def build_quality_report(manifest: Mapping[str, Any]) -> dict[str, Any]:
+    """Produce a conservative coverage/fee/funding/metadata quality report."""
+
+    counts = manifest.get("counts", {})
+    failures = manifest.get("failures", {})
+    source_counts = manifest.get("source_counts", {})
+    source_failures = manifest.get("source_failures", {})
+    categories = ("bbo", "l2", "trades", "mark_index", "funding", "open_interest", "fees", "instrument_metadata")
+    venues = sorted({str(item) for item in manifest.get("venues", [])})
+    category_report: dict[str, dict[str, Any]] = {}
+    for dataset in categories:
+        count = int(counts.get(dataset, 0))
+        failure = int(failures.get(dataset, 0))
+        category_report[dataset] = {
+            "records": count,
+            "failures": failure,
+            "status": "PASS" if count > 0 and failure == 0 else "BLOCKED",
+            "per_venue": {
+                venue: {
+                    "records": sum(
+                        int(value)
+                        for key, value in source_counts.items()
+                        if str(key).split(":", 2)[:2] == [venue, dataset]
+                    ),
+                    "status": "PASS"
+                    if sum(
+                        int(value)
+                        for key, value in source_counts.items()
+                        if str(key).split(":", 2)[:2] == [venue, dataset]
+                    ) > 0
+                    else "BLOCKED",
+                }
+                for venue in venues
+            },
+        }
+    strict_status = {
+        dataset: "PASS"
+        if venues and all(category_report[dataset]["per_venue"][venue]["status"] == "PASS" for venue in venues)
+        else "BLOCKED"
+        for dataset in ("fees", "funding", "instrument_metadata")
+    }
+    return {
+        "schema": "perp-alpha-continuous-quality-report-v1",
+        "session_id": manifest.get("session_id"),
+        "resolved_data_root": manifest.get("resolved_data_root"),
+        "health_ready": bool(manifest.get("health_ready", False)),
+        "research_only": True,
+        "orders_submitted": False,
+        "sequence_gaps": int(manifest.get("sequence_gaps", 0)),
+        "unknown_health_records": int(manifest.get("unknown_health_records", 0)),
+        "missing_datasets": list(manifest.get("missing_datasets", [])),
+        "missing_sources": list(manifest.get("missing_sources", [])),
+        "source_counts": dict(source_counts),
+        "source_failures": dict(source_failures),
+        "categories": category_report,
+        "coverage_status": "PASS" if (
+            not manifest.get("missing_sources")
+            and not manifest.get("missing_datasets")
+            and not any(failures.values())
+            and int(manifest.get("sequence_gaps", 0)) == 0
+            and int(manifest.get("unknown_health_records", 0)) == 0
+            and bool(source_counts)
+        ) else "BLOCKED",
+        "fee_status": strict_status["fees"],
+        "funding_status": strict_status["funding"],
+        "metadata_status": strict_status["instrument_metadata"],
+    }
 
 
 def _mapping(value: Any) -> dict[str, Any]:

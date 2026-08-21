@@ -23,11 +23,12 @@
 | Replay/health | PASS | normalized receipt replay reports malformed records, sequence gaps, unknown sequence health and session-aware reconnects |
 | Sequence-bearing public stream | READY | injected pinned Nautilus stream source, Lighter/Binance/Hyperliquid event parsers, reconnect/session provenance |
 | Continuous research dataset | READY | bounded multi-dataset supervisor for BBO/L2/trades/mark-index/funding/OI/fees/metadata with E-drive manifests |
+| Native Nautilus public runtime | READY / DATA BLOCKED | actual Lighter/Binance/Hyperliquid factories inject callbacks; bounded smoke produced receipts, with OI/coverage/sequence gates remaining conservative |
 | Pinned Nautilus bridge | PASS | commit inspection, event mapping, report mapping and fail-closed submit seam |
 | Paper runtime | PASS | deterministic maker/hedge adapters with causal ledger receipts |
 | Testnet seam | READY | `NautilusExecutionAdapter` + explicit `TESTNET` config gate; client injection remains required |
 | Controlled-live canary gate | BLOCKED | requires pinned reference, adapter, health, breaker and startup reconciliation |
-| Unit tests | PASS | 33 unit tests |
+| Unit tests | PASS | 34 unit tests |
 | Integration/recovery tests | PASS | 3 integration tests |
 | Lint | PASS | `python -m ruff check src tests` |
 | Type check | PASS | `python -m mypy src tests` |
@@ -37,7 +38,7 @@
 ## 2. Implemented modules
 
 - `src/perp_alpha/domain/`: enums, canonical IDs and typed `MarketSnapshot`, `FairPrice`, `AlphaOpportunity`, `OrderIntent`, `FillReceipt`, `HedgeIntent`, `HedgeReceipt`, `RiskDecision`, health and exposure contracts.
-- `src/perp_alpha/market_data/`: BTC-PERP canonical mapping, timestamp/sequence-preserving normalizer, public BBO collectors, sequence-bearing Nautilus stream source, Lighter/Binance/Hyperliquid parsers, continuous multi-dataset writer, append-only receipts, replay and health reports.
+- `src/perp_alpha/market_data/`: BTC-PERP canonical mapping, timestamp/sequence-preserving normalizer, public BBO collectors, sequence-bearing Nautilus stream source, Lighter/Binance/Hyperliquid parsers, native `LiveNode` callback runtime, continuous multi-dataset writer, append-only receipts, replay and health reports.
 - `src/perp_alpha/fair/engine.py`: executable microprice, freshness/depth/spread weighting, median/MAD outlier rejection, contributor dispersion and confidence.
 - `src/perp_alpha/features/engine.py`: deterministic velocity, imbalance, microprice deviation, CVD, volatility and lag observations. No ML.
 - `src/perp_alpha/strategy/maker/`: one-sided BID_ONLY/ASK_ONLY/NONE policy and explicit quote lifecycle including cancel/fill race.
@@ -49,11 +50,11 @@
 - `src/perp_alpha/runtime/`: real-contract-compatible shadow path and deterministic paper path.
 - `src/perp_alpha/admission.py`: evidence stages; paper, controlled-live and economic admission are hard-blocked.
 - `src/perp_alpha/adapters/`: explicit venue capability registry, pinned Nautilus bridge, event/report translation and execution wrapper; Extended/Nado/Pacifica/Hibachi remain custom-adapter placeholders.
-- `src/perp_alpha/cli.py`: `validate-config`, `run-shadow`, `collect-public`, `collect-continuous`, `replay-health`, `run-paper`, `nautilus-status`, `canary-status`, `inspect-ledger`, `admission-status`.
+- `src/perp_alpha/cli.py`: `validate-config`, `run-shadow`, `collect-public`, `collect-continuous`, `collect-nautilus`, `nautilus-runtime-status`, `replay-health`, `run-paper`, `nautilus-status`, `canary-status`, `inspect-ledger`, `admission-status`.
 
 ## 3. Reused Nautilus boundary
 
-This repository does not reimplement Nautilus event bus, clock, cache, portfolio, order lifecycle, native Lighter/Binance/Hyperliquid adapters or single-venue reconciliation. `PinnedNautilusBridge`, `NautilusSequenceStreamSource` and `NautilusExecutionAdapter` define the pinned integration boundary; an injected Nautilus public stream/client remains required for testnet/live. Strategy code depends only on domain objects and never on venue REST/WS payloads. Every reconnect receives a new session id; sequence continuity is checked only within a session, while the disconnect itself remains a blocking health event.
+This repository does not reimplement Nautilus event bus, clock, cache, portfolio, order lifecycle, native Lighter/Binance/Hyperliquid adapters or single-venue reconciliation. `PinnedNautilusBridge`, `NautilusSequenceStreamSource`, `NautilusContinuousRuntime` and `NautilusExecutionAdapter` define the pinned integration boundary. The native runtime now injects actual public data clients; an execution client remains separately required for testnet/live. Strategy code depends only on domain objects and never on venue REST/WS payloads. Every reconnect receives a new session id; sequence continuity is checked only within a session, while the disconnect itself remains a blocking health event.
 
 ## 4. Ledger schema and causal guarantees
 
@@ -82,7 +83,7 @@ Executed successfully:
 python -m ruff check src tests
 python -m mypy src tests
 python -m pytest
-33 passed
+34 passed
 python -m compileall -q src tests
 python -m perp_alpha.cli validate-config
 python -m perp_alpha.cli run-shadow
@@ -93,15 +94,16 @@ The shadow CLI output showed a trusted two-contributor fair, a synthetic `BID_ON
 
 ## 6. Remaining blockers
 
-- production wiring of venue-provided L2, trades, funding, mark/index, OI and private-fill receipts into the continuous dataset stream;
-- runtime wiring of the pinned Nautilus data clients into the injected stream factory (the parser/source and contract tests are now local);
+- complete venue coverage for open interest and Binance fee/instrument metadata callbacks;
+- sequence-gap investigation and multi-window continuity evidence before any alpha admission;
+- exact pinned-source Windows build (the source reference is pinned and verified, while the current public smoke uses the same-version wheel because this host lacks the required MSVC/patchelf build toolchain);
 - separately authorized testnet execution with real reconciliation;
 - real maker-fill → hedge-fill receipts, latency, fees, slippage, reconciliation and restart evidence;
 - independent OOS `NetMakerEdge_bps` and strategy admission.
 
 ## 7. Next phase
 
-The next phase is **DATA PRODUCTION / RESEARCH REPLAY**: inject the pinned
-Nautilus data clients for each dataset, run bounded collection windows, and
-freeze coverage/fee/funding/metadata quality reports before any alpha or
-execution admission. Live orders remain out of scope.
+The next phase is **DATA PRODUCTION / RESEARCH REPLAY**: repeat bounded native
+windows, resolve the explicitly reported OI/metadata/sequence gaps, and freeze
+coverage/fee/funding/metadata quality reports before any alpha or execution
+admission. Live orders remain out of scope.

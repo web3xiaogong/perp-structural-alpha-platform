@@ -3,7 +3,7 @@
 Current status: **IMPLEMENTATION / RESEARCH**  
 Live trading: **DISABLED**  
 Alpha: **NOT VALIDATED**  
-Data collection: **NOT STARTED**
+Data collection: **BOUNDED PUBLIC WINDOWS READY**
 
 The Phase 1 design is intentionally small: NautilusTrader remains the eventual runtime; this repository owns domain contracts, fair/feature research, one-sided quote policy, a fail-closed risk gate, durable causal ledger, hedge state machine, markout/PnL attribution, and admission evidence. Native venue adapters are not reimplemented here.
 
@@ -18,6 +18,8 @@ python -m perp_alpha.cli validate-config
 python -m perp_alpha.cli run-shadow
 python -m perp_alpha.cli collect-public --fixture --iterations 2
 python -m perp_alpha.cli collect-continuous --fixture --iterations 2
+py -3.14 -m perp_alpha.cli nautilus-runtime-status
+py -3.14 -m perp_alpha.cli collect-nautilus --window-s 60 --slug perp_structural_alpha_native
 python -m perp_alpha.cli replay-health --path <lighter.jsonl> <binance.jsonl> <hyperliquid.jsonl>
 python -m perp_alpha.cli run-paper --config configs/paper.example.yaml
 python -m pytest
@@ -50,3 +52,11 @@ dataset contract covers `bbo`, `l2`, `trades`, `mark_index`, `funding`,
 and the full venue payload. The command requires an injected Nautilus dataset
 stream for non-fixture collection and never starts an unbounded process by
 itself.
+
+`collect-nautilus` injects the actual public Nautilus data clients for Lighter,
+Binance USD-M, and Hyperliquid into that supervisor. It runs a bounded window,
+then writes a manifest and conservative coverage/fee/funding/metadata quality
+report under the E-drive lake. Missing open interest, venue metadata, sequence
+gaps, or missing sources remain `BLOCKED`; no synthetic fallback is used. The
+current Windows smoke uses the same-version `nautilus-trader==2.0.0rc3` wheel
+while the pinned source reference is checked separately by `nautilus-status`.

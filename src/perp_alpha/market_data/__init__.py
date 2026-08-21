@@ -20,6 +20,13 @@ from .continuous import (
     GenericNautilusDatasetParser,
     NautilusDatasetStreamSource,
 )
+from .nautilus_runtime import (
+    CONTINUOUS_DATASETS,
+    DEFAULT_NAUTILUS_SPECS,
+    NautilusContinuousRuntime,
+    NautilusVenueSpec,
+    inspect_nautilus_runtime,
+)
 
 __all__ = [
     "CANONICAL_SYMBOL", "VenueSymbolMap", "canonicalize", "HealthTracker", "MarketDataNormalizer", "RawMarketEvent",
@@ -28,4 +35,6 @@ __all__ = [
     "NautilusSnapshotSource", "PublicMarketCollector", "MarketReplay", "ReplayReport", "MultiVenueReplayReport",
     "DatasetObservation", "GenericNautilusDatasetParser", "NautilusDatasetStreamSource",
     "ContinuousResearchCollector", "ContinuousDatasetReport",
+    "NautilusVenueSpec", "DEFAULT_NAUTILUS_SPECS", "CONTINUOUS_DATASETS",
+    "NautilusContinuousRuntime", "inspect_nautilus_runtime",
 ]

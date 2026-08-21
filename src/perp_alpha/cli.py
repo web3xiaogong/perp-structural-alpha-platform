@@ -18,6 +18,7 @@ from perp_alpha.market_data.collector import BinanceBookTickerSource, Hyperliqui
 from perp_alpha.market_data.normalizer import MarketDataNormalizer, RawMarketEvent
 from perp_alpha.market_data.replay import MarketReplay
 from perp_alpha.market_data.continuous import ContinuousResearchCollector, DatasetObservation
+from perp_alpha.market_data.nautilus_runtime import NautilusContinuousRuntime, inspect_nautilus_runtime
 from perp_alpha.risk.gate import RiskGate, RiskLimits
 from perp_alpha.runtime.paper import PaperRuntime
 from perp_alpha.runtime.shadow import ShadowRuntime
@@ -41,6 +42,11 @@ def _parser() -> argparse.ArgumentParser:
     continuous.add_argument("--iterations", type=int, default=1)
     continuous.add_argument("--interval-s", type=float, default=0.0)
     continuous.add_argument("--fixture", action="store_true", help="write deterministic multi-dataset fixture only")
+    sub.add_parser("nautilus-runtime-status")
+    collect_nautilus = sub.add_parser("collect-nautilus")
+    collect_nautilus.add_argument("--config", default="configs/phase1.example.yaml")
+    collect_nautilus.add_argument("--window-s", type=float, default=60.0)
+    collect_nautilus.add_argument("--slug", default="perp_structural_alpha")
     replay = sub.add_parser("replay-health")
     replay.add_argument("--path", required=True, nargs="+")
     replay.add_argument("--expected-venue", action="append", dest="expected_venues", choices=[venue.value for venue in Venue], default=None)
@@ -91,6 +97,10 @@ def main(argv: list[str] | None = None) -> int:
         status = inspect_pinned_reference(args.reference)
         print(json.dumps({"repository": "https://github.com/nautechsystems/nautilus_trader", "path": status.path, "expected_commit": status.expected_commit, "actual_commit": status.actual_commit, "matches": status.matches, "reason": status.reason}, indent=2))
         return 0 if status.matches else 1
+    if args.command == "nautilus-runtime-status":
+        runtime_probe = inspect_nautilus_runtime()
+        print(json.dumps(runtime_probe, indent=2, default=str))
+        return 0 if runtime_probe["status"] == "PASS" else 1
     if args.command == "canary-status":
         config = load_config(args.config)
         status = inspect_pinned_reference(args.reference)
@@ -182,6 +192,19 @@ def main(argv: list[str] | None = None) -> int:
             expected_datasets=datasets,
         )
         manifest = collector.run(args.iterations, args.interval_s)
+        print(json.dumps({"status": "PASS" if manifest["health_ready"] else "BLOCKED", **manifest}, indent=2, default=str))
+        return 0 if manifest["health_ready"] else 1
+    if args.command == "collect-nautilus":
+        config = load_config(args.config)
+        errors = validate_config(config)
+        if errors:
+            print(json.dumps({"status": "BLOCKED", "errors": errors}))
+            return 1
+        try:
+            manifest = NautilusContinuousRuntime(config.data_root, window_s=args.window_s, slug=args.slug).run()
+        except Exception as exc:
+            print(json.dumps({"status": "BLOCKED", "reason": f"{type(exc).__name__}:{exc}", "research_only": True, "orders_submitted": False}, indent=2))
+            return 1
         print(json.dumps({"status": "PASS" if manifest["health_ready"] else "BLOCKED", **manifest}, indent=2, default=str))
         return 0 if manifest["health_ready"] else 1
     if args.command == "run-paper":

@@ -24,6 +24,14 @@ UTC date, and emits a manifest with counts, failures, gaps, unknown health,
 and missing datasets. It does not backfill, zero-fill, or start an unbounded
 process.
 
+`NautilusContinuousRuntime` is the native public-data injection layer. It
+builds one `LiveNode` with the Lighter, Binance USD-M, and Hyperliquid data
+factories, enables sequence validation/buffering, subscribes to supported
+instrument streams, and forwards actor callbacks into the collector. A
+thread-safe `LiveNodeHandle.stop()` bounds the window; no execution client is
+added and no orders are submitted. Its quality report distinguishes coverage,
+fee, funding, metadata, open-interest, sequence-gap, and source-key failures.
+
 The strategy layer has no Binance REST, Lighter signer, or Hyperliquid payload knowledge. It consumes domain contracts. Nautilus is the future runtime provider for event bus, clock, cache, portfolio, order lifecycle and single-venue reconciliation; the custom modules here cover only cross-venue semantics.
 
 Phase 1 is BTC-PERP only: Binance and Hyperliquid are fair contributors, Lighter is maker, and Binance is primary hedge. `ShadowRuntime` produces quote decisions but has no order side effect.

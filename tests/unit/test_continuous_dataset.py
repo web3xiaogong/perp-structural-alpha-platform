@@ -6,6 +6,7 @@ from perp_alpha.market_data.continuous import (
     DatasetObservation,
     GenericNautilusDatasetParser,
     NautilusDatasetStreamSource,
+    build_quality_report,
 )
 
 
@@ -78,3 +79,30 @@ def test_generic_parser_and_stream_preserve_session_and_payload():
     second = source.fetch(1002)
     assert first.session_id == second.session_id
     assert second.sequence == 10
+
+
+def test_quality_report_keeps_per_venue_fee_and_metadata_gates_conservative():
+    report = build_quality_report(
+        {
+            "session_id": "s",
+            "resolved_data_root": r"E:\\CryptoResearchDataLake",
+            "venues": ["lighter", "binance"],
+            "counts": {"fees": 1, "funding": 2, "instrument_metadata": 1},
+            "failures": {"fees": 0, "funding": 0, "instrument_metadata": 0},
+            "source_counts": {
+                "lighter:fees:BTC-PERP": 1,
+                "lighter:funding:BTC-PERP": 1,
+                "binance:funding:BTC-PERP": 1,
+                "binance:instrument_metadata:BTC-PERP": 1,
+            },
+            "source_failures": {},
+            "missing_sources": ["binance:fees:BTC-PERP"],
+            "missing_datasets": [],
+            "sequence_gaps": 0,
+            "unknown_health_records": 0,
+        }
+    )
+    assert report["fee_status"] == "BLOCKED"
+    assert report["funding_status"] == "PASS"
+    assert report["metadata_status"] == "BLOCKED"
+    assert report["categories"]["fees"]["per_venue"]["binance"]["status"] == "BLOCKED"
