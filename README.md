@@ -7,6 +7,9 @@ Data collection: **NOT STARTED**
 
 The Phase 1 design is intentionally small: NautilusTrader remains the eventual runtime; this repository owns domain contracts, fair/feature research, one-sided quote policy, a fail-closed risk gate, durable causal ledger, hedge state machine, markout/PnL attribution, and admission evidence. Native venue adapters are not reimplemented here.
 
+Repository reuse decisions and local reference pins are documented in
+[`docs/repository_porting_matrix.md`](docs/repository_porting_matrix.md).
+
 No module in this repository requests credentials or contacts a private venue. The only execution adapter shipped here is an in-memory fixture. Synthetic quote/fill results are diagnostics and never realized PnL.
 
 ```powershell
@@ -17,4 +20,3 @@ python -m pytest
 ```
 
 All future market datasets and durable ledger files must resolve under `E:\CryptoResearchDataLake` via `CRYPTO_RESEARCH_DATA_ROOT`; invalid or unwritable roots fail closed.
-
