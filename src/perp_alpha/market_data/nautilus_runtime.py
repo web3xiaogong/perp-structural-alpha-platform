@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import importlib
 import importlib.metadata
+import json
 import threading
+import os
+from urllib.request import Request, urlopen
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Iterable
@@ -30,6 +33,7 @@ DEFAULT_NAUTILUS_SPECS = (
     NautilusVenueSpec(Venue.HYPERLIQUID, "HYPERLIQUID", "BTC-USD-PERP.HYPERLIQUID"),
 )
 CONTINUOUS_DATASETS = ("bbo", "l2", "trades", "mark_index", "funding", "open_interest", "fees", "instrument_metadata")
+LIGHTER_PUBLIC_HTTP_BASE_URL = "https://mainnet.zklighter.elliot.ai"
 
 
 def inspect_nautilus_runtime() -> dict[str, Any]:
@@ -96,6 +100,8 @@ class NautilusContinuousRuntime:
             expected_datasets=self.expected_datasets,
         )
         node = self._build_node(collector)
+        poll_stop = threading.Event()
+        poller = self._start_lighter_open_interest_poller(collector, poll_stop)
         # ``LiveNode.stop`` borrows the Rust node and is thread-affine.  The
         # public handle is explicitly thread-safe and is the supported way to
         # bound a hosted run from a timer/supervisor thread.
@@ -106,14 +112,66 @@ class NautilusContinuousRuntime:
             node.run()
         finally:
             timer.cancel()
+            poll_stop.set()
+            poller.join(timeout=5.0)
             node.dispose()
         return collector.finalize(
             {
                 "runtime": "nautilus_live_public_data",
                 "window_s": self.window_s,
+                "native_sequence_validation": True,
+                "lighter_open_interest_source": "public_orderBookDetails_sidecar",
                 "nautilus_runtime": inspect_nautilus_runtime(),
             }
         )
+
+    def _start_lighter_open_interest_poller(
+        self,
+        collector: ContinuousResearchCollector,
+        stop_event: threading.Event,
+    ) -> threading.Thread:
+        spec = next((item for item in self.specs if item.venue is Venue.LIGHTER), None)
+
+        def poll() -> None:
+            if spec is None:
+                return
+            base_url = os.environ.get("LIGHTER_PUBLIC_HTTP_BASE_URL", LIGHTER_PUBLIC_HTTP_BASE_URL).rstrip("/")
+            url = f"{base_url}/api/v1/orderBookDetails?filter=perp"
+            raw_symbol = spec.symbol.removesuffix("-PERP")
+            while not stop_event.is_set():
+                try:
+                    request = Request(url, headers={"User-Agent": "perp-alpha-research/1.0"})
+                    with urlopen(request, timeout=5) as response:
+                        document = json.loads(response.read().decode("utf-8"))
+                    details = document.get("order_book_details", [])
+                    detail = next((item for item in details if str(item.get("symbol", "")) == raw_symbol), None)
+                    if detail is None:
+                        raise LookupError(f"Lighter perp symbol not found: {raw_symbol}")
+                    receive = utc_now_ms()
+                    payload = {
+                        "instrument_id": spec.instrument_id,
+                        "symbol": spec.symbol,
+                        "open_interest": detail.get("open_interest"),
+                        "market_id": detail.get("market_id"),
+                        "market_type": detail.get("market_type"),
+                        "ts_event": receive,
+                        "source": "lighter_public_orderBookDetails",
+                        "raw": detail,
+                    }
+                    parser = GenericNautilusDatasetParser(
+                        "open_interest", spec.venue, spec.symbol, sequence_required=False
+                    )
+                    observation = parser.parse(payload, receive)
+                    collector.ingest(replace(observation, session_id=collector.session_id))
+                except Exception:
+                    # Missing/unavailable public OI remains visible through the
+                    # source-count gate; no zero-fill or synthetic fallback.
+                    pass
+                stop_event.wait(2.0)
+
+        thread = threading.Thread(target=poll, name="lighter-open-interest", daemon=True)
+        thread.start()
+        return thread
 
     @staticmethod
     def _require_runtime() -> None:
@@ -181,18 +239,43 @@ def _NautilusCollectorStrategy(collector: ContinuousResearchCollector, specs: tu
                 instrument_id = self._model.InstrumentId.from_str(spec.instrument_id)
                 client_id = self._model.ClientId.from_str(spec.client_name)
                 self.subscribe_instrument(instrument_id, client_id=client_id)
+                # Nautilus validates adapter-native order-book sequence
+                # semantics in the data engine.  The grouped update IDs are
+                # not required to be consecutive (+1), so the collector keeps
+                # the IDs as provenance without applying a second false gap
+                # detector.
                 self.subscribe_book_deltas(instrument_id, book_type=book_type, depth=100, client_id=client_id, managed=True)
                 self.subscribe_quotes(instrument_id, client_id=client_id)
                 self.subscribe_trades(instrument_id, client_id=client_id)
                 self.subscribe_mark_prices(instrument_id, client_id=client_id)
                 self.subscribe_index_prices(instrument_id, client_id=client_id)
                 self.subscribe_funding_rates(instrument_id, client_id=client_id)
+                try:
+                    # A loaded Binance instrument does not necessarily emit a
+                    # second subscription callback.  An explicit public
+                    # request makes metadata/fee fields observable in the
+                    # collector without credentials.
+                    self.request_instrument(instrument_id, client_id=client_id)
+                except Exception:
+                    # The stream remains useful if a venue does not implement
+                    # the request path; the missing source stays BLOCKED.
+                    pass
+                if spec.venue is Venue.BINANCE:
+                    self.request_data(
+                        self._model.DataType("BinanceFuturesOpenInterest", {"instrument_id": spec.instrument_id}),
+                        client_id=client_id,
+                    )
+                elif spec.venue is Venue.HYPERLIQUID:
+                    self.subscribe_data(
+                        self._model.DataType("HyperliquidOpenInterest", {"instrument_id": spec.instrument_id}),
+                        client_id=client_id,
+                    )
 
         def on_quote(self, event: Any) -> None:
             self._emit("bbo", event, sequence_required=False)
 
         def on_book_deltas(self, event: Any) -> None:
-            self._emit("l2", event, sequence_required=True)
+            self._emit("l2", event, sequence_required=False)
 
         def on_trade(self, event: Any) -> None:
             self._emit("trades", event, sequence_required=False)
@@ -211,11 +294,32 @@ def _NautilusCollectorStrategy(collector: ContinuousResearchCollector, specs: tu
             self._emit("fees", event, sequence_required=False)
 
         def on_data(self, event: Any) -> None:
-            if "openinterest" in type(event).__name__.lower():
-                self._emit("open_interest", event, sequence_required=False)
+            self._handle_custom_data(event)
+
+        def on_historical_data(self, data: Any) -> None:
+            # Binance current OI is a public request/response, not a stream;
+            # Nautilus dispatches that CustomDataResponse through
+            # ``on_historical_data`` rather than ``on_data``.
+            if isinstance(data, (list, tuple)):
+                for item in data:
+                    self._handle_custom_data(item)
+            else:
+                self._handle_custom_data(data)
+
+        def _handle_custom_data(self, event: Any) -> None:
+            payload = getattr(event, "data", event)
+            data_type = getattr(event, "data_type", None)
+            type_name = str(getattr(data_type, "type", data_type or type(payload).__name__)).lower()
+            payload_name = type(payload).__name__.lower()
+            if "openinterest" in type_name or "openinterest" in payload_name:
+                values = _event_mapping(payload)
+                self._emit("open_interest", values, sequence_required=False)
 
         def _emit(self, dataset: str, event: Any, sequence_required: bool) -> None:
-            values = event.to_dict() if callable(getattr(event, "to_dict", None)) else _event_mapping(event)
+            if isinstance(event, dict):
+                values = event
+            else:
+                values = event.to_dict() if callable(getattr(event, "to_dict", None)) else _event_mapping(event)
             instrument = str(values.get("instrument_id", values.get("id", "")))
             client_name = instrument.rsplit(".", 1)[-1]
             spec = self._spec_by_venue.get(client_name)
@@ -229,28 +333,41 @@ def _NautilusCollectorStrategy(collector: ContinuousResearchCollector, specs: tu
 
 
 def _event_mapping(event: Any) -> dict[str, Any]:
+    to_json_bytes = getattr(event, "to_json_bytes", None)
+    if callable(to_json_bytes):
+        try:
+            return json.loads(bytes(to_json_bytes()).decode("utf-8"))
+        except Exception:
+            pass
     if hasattr(event, "__dict__"):
         return dict(vars(event))
     # OrderBookDeltas is a Rust extension type without ``to_dict`` or a
     # Python ``__dict__``.  Keep its sequence-bearing envelope and serialize
     # each delta through the richer OrderBookDelta representation.
     if type(event).__name__ == "OrderBookDeltas":
-        values: dict[str, Any] = {}
+        mapped: dict[str, Any] = {}
         for name in ("instrument_id", "sequence", "ts_event", "ts_init", "flags"):
             value = getattr(event, name, None)
             if value is not None:
-                values[name] = value
+                mapped[name] = value
         deltas = getattr(event, "deltas", ())
-        values["deltas"] = [
+        mapped["deltas"] = [
             item.to_dict() if callable(getattr(item, "to_dict", None)) else _event_mapping(item)
             for item in deltas
         ]
-        return values
+        return mapped
     # Other Rust event types generally expose a stable field list through
     # ``get_fields`` even when ``to_dict`` is intentionally absent.
     get_fields = getattr(event, "get_fields", None)
     if callable(get_fields):
         return {name: getattr(event, name) for name in get_fields() if hasattr(event, name)}
+    values: dict[str, Any] = {}
+    for name in ("instrument_id", "open_interest", "ts_event", "ts_init", "period"):
+        value = getattr(event, name, None)
+        if value is not None:
+            values[name] = value
+    if values:
+        return values
     raise TypeError(f"Nautilus event does not expose to_dict: {type(event).__name__}")
 
 

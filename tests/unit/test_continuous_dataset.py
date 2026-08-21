@@ -55,6 +55,28 @@ def test_continuous_collector_blocks_sequence_gap(tmp_path):
     assert manifest["sequence_gaps"] == 1
 
 
+def test_engine_validated_batch_sequence_is_preserved_without_local_gap_inference(tmp_path):
+    collector = ContinuousResearchCollector(
+        tmp_path,
+        [Source("l2", Venue.BINANCE, sequence_required=False)],
+        expected_datasets=("l2",),
+    )
+    first = DatasetObservation(
+        "l2", Venue.BINANCE, "BTC-PERP", 1000, 1001, 1_000_000, {"u": 1_000_000}, sequence_required=False
+    )
+    second = DatasetObservation(
+        "l2", Venue.BINANCE, "BTC-PERP", 1002, 1003, 1_000_079, {"u": 1_000_079}, sequence_required=False
+    )
+    assert collector.ingest(first)
+    assert collector.ingest(second)
+    manifest = collector.finalize(metadata={"native_sequence_validation": True})
+    assert manifest["sequence_gaps"] == 0
+    records = list((tmp_path / "normalized" / "perp_structural_alpha" / "binance" / "l2").rglob("records.jsonl"))
+    assert len(records) == 1
+    rows = [json.loads(line) for line in records[0].read_text(encoding="utf-8").splitlines()]
+    assert [row["sequence"] for row in rows] == [1_000_000, 1_000_079]
+
+
 def test_generic_parser_and_stream_preserve_session_and_payload():
     parser = GenericNautilusDatasetParser("trades", Venue.HYPERLIQUID, "BTC")
     parsed = parser.parse({"coin": "BTC", "time": 1000, "seq": 9, "px": "100", "side": "B"}, 1001)

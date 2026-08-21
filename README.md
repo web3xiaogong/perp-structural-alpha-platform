@@ -56,7 +56,19 @@ itself.
 `collect-nautilus` injects the actual public Nautilus data clients for Lighter,
 Binance USD-M, and Hyperliquid into that supervisor. It runs a bounded window,
 then writes a manifest and conservative coverage/fee/funding/metadata quality
-report under the E-drive lake. Missing open interest, venue metadata, sequence
-gaps, or missing sources remain `BLOCKED`; no synthetic fallback is used. The
-current Windows smoke uses the same-version `nautilus-trader==2.0.0rc3` wheel
-while the pinned source reference is checked separately by `nautilus-status`.
+report under the E-drive lake. Binance fee/instrument metadata is requested
+explicitly and Binance open interest is handled through its public historical
+custom-data callback; Hyperliquid open interest uses its public custom-data
+stream. The pinned Lighter adapter exposes mark/index/funding but not an OI
+event, so Lighter OI is collected by an explicitly labelled public
+`/api/v1/orderBookDetails?filter=perp` sidecar. Its source and raw response are
+preserved in the payload; nothing is zero-filled or synthesized.
+
+Native Nautilus `LiveDataEngineConfig(validate_data_sequence=True,
+buffer_deltas=True)` owns adapter-specific sequence validation. Batch/update
+IDs remain in each record for provenance, while the local health tracker does
+not incorrectly treat non-consecutive venue IDs as `previous + 1` counters.
+Missing open interest, venue metadata, sequence health, or sources remain
+`BLOCKED`. The current Windows smoke uses the same-version
+`nautilus-trader==2.0.0rc3` wheel while the pinned source reference is checked
+separately by `nautilus-status`.

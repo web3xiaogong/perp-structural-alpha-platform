@@ -4,6 +4,7 @@ import json
 import time
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Callable, Mapping, Protocol, Sequence
 
@@ -314,7 +315,11 @@ class ContinuousResearchCollector:
         health = tracker.on_event(
             observation.ts_exchange or observation.ts_receive,
             observation.ts_receive,
-            observation.sequence,
+            # Some native feeds expose batch/update IDs which are useful
+            # provenance but are not a consecutive counter.  The runtime
+            # marks those streams as engine-validated and the local tracker
+            # must not infer a gap from ``id != previous + 1``.
+            observation.sequence if observation.sequence_required else None,
             session_id,
             observation.previous_sequence,
         )
@@ -487,6 +492,8 @@ def _recv(stream: Any, timeout_s: float) -> Any:
 
 
 def _json_default(value: Any) -> Any:
+    if isinstance(value, Decimal):
+        return str(value)
     if hasattr(value, "value"):
         return value.value
     if hasattr(value, "__dict__"):

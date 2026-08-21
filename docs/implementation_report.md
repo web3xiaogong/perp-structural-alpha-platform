@@ -23,7 +23,7 @@
 | Replay/health | PASS | normalized receipt replay reports malformed records, sequence gaps, unknown sequence health and session-aware reconnects |
 | Sequence-bearing public stream | READY | injected pinned Nautilus stream source, Lighter/Binance/Hyperliquid event parsers, reconnect/session provenance |
 | Continuous research dataset | READY | bounded multi-dataset supervisor for BBO/L2/trades/mark-index/funding/OI/fees/metadata with E-drive manifests |
-| Native Nautilus public runtime | READY / DATA BLOCKED | actual Lighter/Binance/Hyperliquid factories inject callbacks; bounded smoke produced receipts, with OI/coverage/sequence gates remaining conservative |
+| Native Nautilus public runtime | PASS (bounded window) | actual Lighter/Binance/Hyperliquid factories inject callbacks; Binance fee/metadata and OI callbacks arrive, Hyperliquid OI arrives as custom data, and Lighter OI is explicitly sourced from the public `orderBookDetails` sidecar |
 | Pinned Nautilus bridge | PASS | commit inspection, event mapping, report mapping and fail-closed submit seam |
 | Paper runtime | PASS | deterministic maker/hedge adapters with causal ledger receipts |
 | Testnet seam | READY | `NautilusExecutionAdapter` + explicit `TESTNET` config gate; client injection remains required |
@@ -69,11 +69,18 @@ E:\CryptoResearchDataLake\health\perp_structural_alpha\ledger.sqlite3
 Fixture receipts and paper ledger smoke tests were written under the resolved
 E-drive root; no live private account data or live orders were used.
 
-A bounded real public HTTP smoke test reached both Binance and Hyperliquid and
-wrote receipts under the same root. Its health gate correctly remained
-`BLOCKED` because REST BBO responses did not provide sequence continuity;
-health-ready collection must use the pinned Nautilus event stream or another
-sequence-bearing source.
+A bounded native public window also reached all three venues and wrote the
+complete eight-dataset panel under the same root. REST BBO remains
+observation-only; health-ready sequence validation comes from the pinned
+Nautilus data engine, while batch/update IDs are preserved as provenance rather
+than checked as consecutive integers by the local tracker.
+
+Latest verification (`perp_structural_alpha_native_blocker_fix_10s_v4`, 10 s):
+`health_ready=true`, `coverage_status=PASS`, `fee_status=PASS`,
+`funding_status=PASS`, `metadata_status=PASS`, `sequence_gaps=0`,
+`unknown_health_records=0`, `missing_datasets=[]`, `missing_sources=[]`, and
+all source failures are zero. The run is still `research_only=true` with
+`orders_submitted=false`.
 
 ## 5. Test evidence
 
@@ -94,8 +101,7 @@ The shadow CLI output showed a trusted two-contributor fair, a synthetic `BID_ON
 
 ## 6. Remaining blockers
 
-- complete venue coverage for open interest and Binance fee/instrument metadata callbacks;
-- sequence-gap investigation and multi-window continuity evidence before any alpha admission;
+- multi-window continuity, retention, and replay evidence beyond the bounded smoke;
 - exact pinned-source Windows build (the source reference is pinned and verified, while the current public smoke uses the same-version wheel because this host lacks the required MSVC/patchelf build toolchain);
 - separately authorized testnet execution with real reconciliation;
 - real maker-fill → hedge-fill receipts, latency, fees, slippage, reconciliation and restart evidence;
@@ -104,6 +110,6 @@ The shadow CLI output showed a trusted two-contributor fair, a synthetic `BID_ON
 ## 7. Next phase
 
 The next phase is **DATA PRODUCTION / RESEARCH REPLAY**: repeat bounded native
-windows, resolve the explicitly reported OI/metadata/sequence gaps, and freeze
-coverage/fee/funding/metadata quality reports before any alpha or execution
+windows across multiple UTC intervals, verify retention/replay and fee/funding
+freshness, and freeze the quality reports before any alpha or execution
 admission. Live orders remain out of scope.

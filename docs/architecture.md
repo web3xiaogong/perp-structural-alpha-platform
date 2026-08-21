@@ -29,8 +29,15 @@ builds one `LiveNode` with the Lighter, Binance USD-M, and Hyperliquid data
 factories, enables sequence validation/buffering, subscribes to supported
 instrument streams, and forwards actor callbacks into the collector. A
 thread-safe `LiveNodeHandle.stop()` bounds the window; no execution client is
-added and no orders are submitted. Its quality report distinguishes coverage,
-fee, funding, metadata, open-interest, sequence-gap, and source-key failures.
+added and no orders are submitted. Binance fee/metadata is forced through an
+explicit instrument request, Binance OI is received through the public
+historical custom-data callback, and Hyperliquid OI through its custom-data
+stream. Because the pinned Lighter adapter has no OI event, a public
+`orderBookDetails?filter=perp` poller is run as a labelled sidecar and stores
+the raw response. Its quality report distinguishes coverage, fee, funding,
+metadata, open-interest, sequence-gap, and source-key failures. Adapter-native
+sequence semantics stay in Nautilus; the collector preserves IDs without
+inventing consecutive-counter gaps for batch/update streams.
 
 The strategy layer has no Binance REST, Lighter signer, or Hyperliquid payload knowledge. It consumes domain contracts. Nautilus is the future runtime provider for event bus, clock, cache, portfolio, order lifecycle and single-venue reconciliation; the custom modules here cover only cross-venue semantics.
 
