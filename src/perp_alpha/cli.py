@@ -121,8 +121,9 @@ def main(argv: list[str] | None = None) -> int:
         else:
             sources = [BinanceBookTickerSource(), HyperliquidL2Source()]
         manifest = PublicMarketCollector(config.data_root, sources).run(args.iterations, args.interval_s)
-        print(json.dumps({"status": "PASS", **manifest}, indent=2, default=str))
-        return 0
+        collection_status = "PASS" if manifest["health_ready"] else "BLOCKED"
+        print(json.dumps({"status": collection_status, **manifest}, indent=2, default=str))
+        return 0 if manifest["health_ready"] else 1
     if args.command == "run-paper":
         config = load_config(args.config)
         errors = validate_config(config)

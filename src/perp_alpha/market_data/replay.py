@@ -21,10 +21,11 @@ class ReplayReport:
     last_ts_receive: int | None
     venues: tuple[str, ...]
     errors: tuple[str, ...] = field(default_factory=tuple)
+    unknown_health_records: int = 0
 
     @property
     def healthy(self) -> bool:
-        return self.records > 0 and self.malformed_records == 0 and self.sequence_gaps == 0
+        return self.records > 0 and self.malformed_records == 0 and self.sequence_gaps == 0 and self.unknown_health_records == 0
 
 
 class MarketReplay:
@@ -42,8 +43,9 @@ class MarketReplay:
         first_ts: int | None = None
         last_ts: int | None = None
         venues: set[str] = set()
-        previous_sequences: dict[Venue, int] = {}
+        previous_sequences: dict[tuple[Venue, str | None], int] = {}
         errors: list[str] = []
+        unknown_health = 0
         with source.open("r", encoding="utf-8") as handle:
             for line_no, line in enumerate(handle, start=1):
                 if not line.strip():
@@ -61,14 +63,18 @@ class MarketReplay:
                 venues.add(snapshot.venue.value)
                 first_ts = snapshot.ts_receive if first_ts is None else min(first_ts, snapshot.ts_receive)
                 last_ts = snapshot.ts_receive if last_ts is None else max(last_ts, snapshot.ts_receive)
+                if snapshot.source_health.status.value != "HEALTHY":
+                    unknown_health += 1
                 if snapshot.sequence is not None:
-                    previous = previous_sequences.get(snapshot.venue)
+                    session_id = payload.get("session_id")
+                    sequence_key = (snapshot.venue, str(session_id) if session_id is not None else None)
+                    previous = previous_sequences.get(sequence_key)
                     if previous is not None and snapshot.sequence != previous + 1:
                         gaps += 1
-                    previous_sequences[snapshot.venue] = snapshot.sequence
+                    previous_sequences[sequence_key] = snapshot.sequence
                 if on_snapshot is not None:
                     on_snapshot(snapshot)
-        return ReplayReport(str(source), records, valid, malformed, gaps, first_ts, last_ts, tuple(sorted(venues)), tuple(errors))
+        return ReplayReport(str(source), records, valid, malformed, gaps, first_ts, last_ts, tuple(sorted(venues)), tuple(errors), unknown_health)
 
 
 def _raw_from_payload(payload: dict) -> RawMarketEvent:
