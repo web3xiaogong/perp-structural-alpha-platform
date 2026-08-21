@@ -10,9 +10,12 @@ venue events -> normalizer -> MarketSnapshot -> FairPrice/FeatureSnapshot
 ```
 
 Public collectors append raw and normalized receipts under the E-drive data
-lake. `MarketReplay` replays normalized receipts and emits a health verdict;
-malformed records, sequence gaps and missing values remain visible and block
-the replay gate.
+lake. `NautilusSequenceStreamSource` consumes an injected pinned Nautilus
+public event stream and preserves venue sequence plus reconnect session ids.
+`MarketReplay.run_many()` applies one Lighter/Binance/Hyperliquid panel gate;
+malformed records, in-session sequence gaps, unknown sequence health and
+missing venues remain visible and block the replay gate. REST BBO sources are
+observation-only and intentionally remain `UNKNOWN` for sequence health.
 
 The strategy layer has no Binance REST, Lighter signer, or Hyperliquid payload knowledge. It consumes domain contracts. Nautilus is the future runtime provider for event bus, clock, cache, portfolio, order lifecycle and single-venue reconciliation; the custom modules here cover only cross-venue semantics.
 

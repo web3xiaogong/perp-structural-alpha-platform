@@ -36,7 +36,8 @@ def _parser() -> argparse.ArgumentParser:
     collect.add_argument("--interval-s", type=float, default=0.0)
     collect.add_argument("--fixture", action="store_true", help="use deterministic fixture sources; no network")
     replay = sub.add_parser("replay-health")
-    replay.add_argument("--path", required=True)
+    replay.add_argument("--path", required=True, nargs="+")
+    replay.add_argument("--expected-venue", action="append", dest="expected_venues", choices=[venue.value for venue in Venue], default=None)
     paper = sub.add_parser("run-paper")
     paper.add_argument("--config", default="configs/paper.example.yaml")
     nautilus = sub.add_parser("nautilus-status")
@@ -97,9 +98,17 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"status": "ARMED" if decision.armed else "BLOCKED", **decision.__dict__}, indent=2, default=str))
         return 0 if decision.armed else 1
     if args.command == "replay-health":
-        report = MarketReplay().run(args.path)
-        print(json.dumps({"status": "PASS" if report.healthy else "BLOCKED", **report.__dict__}, indent=2, default=str))
-        return 0 if report.healthy else 1
+        replay = MarketReplay()
+        if len(args.path) == 1 and args.expected_venues is None:
+            single_report = replay.run(args.path[0])
+            healthy = single_report.healthy
+            payload = {"status": "PASS" if healthy else "BLOCKED", **single_report.__dict__}
+        else:
+            multi_report = replay.run_many(args.path, expected_venues=args.expected_venues or tuple(Venue))
+            healthy = multi_report.healthy
+            payload = {"status": "PASS" if healthy else "BLOCKED", **multi_report.__dict__}
+        print(json.dumps(payload, indent=2, default=str))
+        return 0 if healthy else 1
     if args.command == "collect-public":
         config = load_config(args.config)
         errors = validate_config(config)

@@ -17,6 +17,7 @@ python -m pip install -e .
 python -m perp_alpha.cli validate-config
 python -m perp_alpha.cli run-shadow
 python -m perp_alpha.cli collect-public --fixture --iterations 2
+python -m perp_alpha.cli replay-health --path <lighter.jsonl> <binance.jsonl> <hyperliquid.jsonl>
 python -m perp_alpha.cli run-paper --config configs/paper.example.yaml
 python -m pytest
 ```
@@ -33,3 +34,10 @@ All future market datasets and durable ledger files must resolve under `E:\Crypt
 `nautilus-status`, `replay-health`, and `canary-status` expose the pinned
 adapter, receipt replay, and controlled-live gates. Live mode is never enabled
 by the default configuration.
+
+Sequence-bearing collection uses `NautilusSequenceStreamSource` with an
+injected pinned Nautilus public stream. The Lighter, Binance depth, and
+Hyperliquid L2 parsers preserve venue sequence fields when present; a missing
+sequence remains `UNKNOWN` and blocks health readiness. Reconnects receive a
+new session id, so replay does not mistake a legitimate reset for an
+in-session gap, while the disconnect itself still blocks that collector run.

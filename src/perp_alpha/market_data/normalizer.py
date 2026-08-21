@@ -25,6 +25,14 @@ class RawMarketEvent:
     funding_interval_s: int | None = None
     next_funding_ts: int | None = None
     open_interest: float | None = None
+    # A stream session is part of provenance, not a synthetic sequence.  It
+    # lets replay distinguish a legitimate sequence reset after reconnect
+    # from an in-session gap.
+    session_id: str | None = None
+    # Some venues (notably Binance depth) publish a previous-update pointer
+    # rather than one-integer increments.  Preserve it for venue-correct
+    # continuity checks.
+    previous_sequence: int | None = None
 
 
 class MarketDataNormalizer:
@@ -34,7 +42,13 @@ class MarketDataNormalizer:
     def normalize(self, event: RawMarketEvent) -> MarketSnapshot:
         canonical = canonicalize(event.venue, event.symbol)
         tracker = self._health.setdefault(event.venue, HealthTracker(event.venue.value))
-        health = tracker.on_event(event.ts_exchange or event.ts_receive, event.ts_receive, event.sequence)
+        health = tracker.on_event(
+            event.ts_exchange or event.ts_receive,
+            event.ts_receive,
+            event.sequence,
+            event.session_id,
+            event.previous_sequence,
+        )
         mid = None
         micro = None
         spread = None
@@ -67,10 +81,10 @@ class MarketDataNormalizer:
             funding_interval_s=event.funding_interval_s,
             next_funding_ts=event.next_funding_ts,
             open_interest=event.open_interest,
+            previous_sequence=event.previous_sequence,
             source_health=health,
             source_reason=None if health.status is HealthStatus.HEALTHY else health.reason,
         )
 
     def mark_disconnected(self, venue: Venue, reason: str = "stream_disconnected") -> SourceHealth:
         return self._health.setdefault(venue, HealthTracker(venue.value)).disconnected(reason)
-

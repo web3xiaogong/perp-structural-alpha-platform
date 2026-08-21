@@ -20,12 +20,13 @@
 | Markout/PnL attribution | PASS | positive adverse markout sign and base/reward-separated attribution |
 | Shadow runtime | READY | fixture evaluation produces synthetic quote with `orders_submitted=false` |
 | Public receipt collector | PASS | Binance/Hyperliquid public BBO sources plus E-drive bronze/normalized/health writes |
-| Replay/health | PASS | normalized receipt replay reports malformed records and sequence gaps |
+| Replay/health | PASS | normalized receipt replay reports malformed records, sequence gaps, unknown sequence health and session-aware reconnects |
+| Sequence-bearing public stream | READY | injected pinned Nautilus stream source, Lighter/Binance/Hyperliquid event parsers, reconnect/session provenance |
 | Pinned Nautilus bridge | PASS | commit inspection, event mapping, report mapping and fail-closed submit seam |
 | Paper runtime | PASS | deterministic maker/hedge adapters with causal ledger receipts |
 | Testnet seam | READY | `NautilusExecutionAdapter` + explicit `TESTNET` config gate; client injection remains required |
 | Controlled-live canary gate | BLOCKED | requires pinned reference, adapter, health, breaker and startup reconciliation |
-| Unit tests | PASS | 23 unit tests |
+| Unit tests | PASS | 30 unit tests |
 | Integration/recovery tests | PASS | 3 integration tests |
 | Lint | PASS | `python -m ruff check src tests` |
 | Type check | PASS | `python -m mypy src tests` |
@@ -35,7 +36,7 @@
 ## 2. Implemented modules
 
 - `src/perp_alpha/domain/`: enums, canonical IDs and typed `MarketSnapshot`, `FairPrice`, `AlphaOpportunity`, `OrderIntent`, `FillReceipt`, `HedgeIntent`, `HedgeReceipt`, `RiskDecision`, health and exposure contracts.
-- `src/perp_alpha/market_data/`: BTC-PERP canonical mapping, timestamp/sequence-preserving normalizer, public BBO collectors, append-only receipts, replay and health reports.
+- `src/perp_alpha/market_data/`: BTC-PERP canonical mapping, timestamp/sequence-preserving normalizer, public BBO collectors, sequence-bearing Nautilus stream source, Lighter/Binance/Hyperliquid parsers, append-only receipts, replay and health reports.
 - `src/perp_alpha/fair/engine.py`: executable microprice, freshness/depth/spread weighting, median/MAD outlier rejection, contributor dispersion and confidence.
 - `src/perp_alpha/features/engine.py`: deterministic velocity, imbalance, microprice deviation, CVD, volatility and lag observations. No ML.
 - `src/perp_alpha/strategy/maker/`: one-sided BID_ONLY/ASK_ONLY/NONE policy and explicit quote lifecycle including cancel/fill race.
@@ -51,7 +52,7 @@
 
 ## 3. Reused Nautilus boundary
 
-This repository does not reimplement Nautilus event bus, clock, cache, portfolio, order lifecycle, native Lighter/Binance/Hyperliquid adapters or single-venue reconciliation. `PinnedNautilusBridge` and `NautilusExecutionAdapter` define the pinned integration boundary; an injected Nautilus client remains required for testnet/live. Strategy code depends only on domain objects and never on venue REST/WS payloads.
+This repository does not reimplement Nautilus event bus, clock, cache, portfolio, order lifecycle, native Lighter/Binance/Hyperliquid adapters or single-venue reconciliation. `PinnedNautilusBridge`, `NautilusSequenceStreamSource` and `NautilusExecutionAdapter` define the pinned integration boundary; an injected Nautilus public stream/client remains required for testnet/live. Strategy code depends only on domain objects and never on venue REST/WS payloads. Every reconnect receives a new session id; sequence continuity is checked only within a session, while the disconnect itself remains a blocking health event.
 
 ## 4. Ledger schema and causal guarantees
 
@@ -80,7 +81,7 @@ Executed successfully:
 python -m ruff check src tests
 python -m mypy src tests
 python -m pytest
-18 passed
+30 passed
 python -m compileall -q src tests
 python -m perp_alpha.cli validate-config
 python -m perp_alpha.cli run-shadow
@@ -92,7 +93,7 @@ The shadow CLI output showed a trusted two-contributor fair, a synthetic `BID_ON
 ## 6. Remaining blockers
 
 - venue-provided L2, trades, funding, mark/index, OI and private-fill receipts;
-- Nautilus native client wiring and venue contract tests for the exact pinned version;
+- runtime wiring of the pinned Nautilus data clients into the injected stream factory (the parser/source and contract tests are now local);
 - separately authorized testnet execution with real reconciliation;
 - real maker-fill → hedge-fill receipts, latency, fees, slippage, reconciliation and restart evidence;
 - independent OOS `NetMakerEdge_bps` and strategy admission.

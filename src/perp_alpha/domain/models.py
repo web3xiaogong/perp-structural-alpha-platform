@@ -54,6 +54,7 @@ class MarketSnapshot:
     funding_interval_s: int | None = None
     next_funding_ts: int | None = None
     open_interest: float | None = None
+    previous_sequence: int | None = None
     source_health: SourceHealth = field(default_factory=SourceHealth)
     source_reason: str | None = None
 

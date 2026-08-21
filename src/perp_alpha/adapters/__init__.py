@@ -3,6 +3,7 @@ from .nautilus_bridge import (
     NAUTILUS_PINNED_COMMIT,
     NautilusBridge,
     NautilusExecutionAdapter,
+    NautilusPublicEventStream,
     NautilusReferenceStatus,
     PinnedNautilusBridge,
     inspect_pinned_reference,
@@ -10,5 +11,5 @@ from .nautilus_bridge import (
 
 __all__ = [
     "VenueCapabilities", "VenueCapabilityRegistry", "NautilusBridge", "PinnedNautilusBridge",
-    "NautilusReferenceStatus", "NautilusExecutionAdapter", "NAUTILUS_PINNED_COMMIT", "inspect_pinned_reference",
+    "NautilusReferenceStatus", "NautilusExecutionAdapter", "NautilusPublicEventStream", "NAUTILUS_PINNED_COMMIT", "inspect_pinned_reference",
 ]

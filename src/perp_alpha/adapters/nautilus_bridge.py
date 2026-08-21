@@ -23,6 +23,21 @@ class NautilusClient(Protocol):
     def query_order(self, client_order_id: str) -> Any: ...
 
 
+class NautilusPublicEventStream(Protocol):
+    """Minimal injected surface for a pinned Nautilus public data stream.
+
+    The concrete websocket lifecycle stays in the pinned Nautilus adapter. A
+    small protocol keeps this repository deterministic and credential-free
+    while still exercising reconnect and sequence contracts.
+    """
+
+    def connect(self) -> Any: ...
+
+    def recv(self, timeout_s: float | None = None) -> Any: ...
+
+    def close(self) -> Any: ...
+
+
 @dataclass(frozen=True)
 class NautilusReferenceStatus:
     path: str
@@ -86,8 +101,13 @@ class PinnedNautilusBridge:
         self.allow_submit = allow_submit
 
     def market_snapshot(self, event: Any) -> MarketSnapshot:
-        raw = self._raw_event(event)
+        raw = self.raw_market_event(event)
         return self.normalizer.normalize(raw)
+
+    def raw_market_event(self, event: Any) -> RawMarketEvent:
+        """Expose the normalized raw contract for sequence-bearing streams."""
+
+        return self._raw_event(event)
 
     def submit(self, intent: OrderIntent) -> Any:
         if not self.allow_submit:
@@ -140,6 +160,7 @@ class PinnedNautilusBridge:
             funding_interval_s=_int_or_none(_read(event, "funding_interval_s", None)),
             next_funding_ts=_int_or_none(_read(event, "next_funding_ts", None)),
             open_interest=_float_or_none(_read(event, "open_interest", None)),
+            previous_sequence=_int_or_none(_read(event, "previous_sequence", _read(event, "prev_sequence", _read(event, "pu", None)))),
         )
 
 

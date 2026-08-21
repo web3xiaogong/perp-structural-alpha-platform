@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterable, Mapping
 
 from perp_alpha.domain.enums import Venue
 from perp_alpha.domain.models import MarketSnapshot
@@ -26,6 +26,32 @@ class ReplayReport:
     @property
     def healthy(self) -> bool:
         return self.records > 0 and self.malformed_records == 0 and self.sequence_gaps == 0 and self.unknown_health_records == 0
+
+
+@dataclass(frozen=True)
+class MultiVenueReplayReport:
+    """Aggregate replay gate for the Lighter/Binance/Hyperliquid panel."""
+
+    reports: tuple[ReplayReport, ...]
+    expected_venues: tuple[str, ...]
+    observed_venues: tuple[str, ...]
+    missing_venues: tuple[str, ...]
+
+    @property
+    def healthy(self) -> bool:
+        return not self.missing_venues and bool(self.reports) and all(report.healthy for report in self.reports)
+
+    @property
+    def records(self) -> int:
+        return sum(report.records for report in self.reports)
+
+    @property
+    def sequence_gaps(self) -> int:
+        return sum(report.sequence_gaps for report in self.reports)
+
+    @property
+    def unknown_health_records(self) -> int:
+        return sum(report.unknown_health_records for report in self.reports)
 
 
 class MarketReplay:
@@ -66,15 +92,38 @@ class MarketReplay:
                 if snapshot.source_health.status.value != "HEALTHY":
                     unknown_health += 1
                 if snapshot.sequence is not None:
-                    session_id = payload.get("session_id")
+                    session_id = payload.get("session_id", raw.session_id)
                     sequence_key = (snapshot.venue, str(session_id) if session_id is not None else None)
                     previous = previous_sequences.get(sequence_key)
-                    if previous is not None and snapshot.sequence != previous + 1:
+                    continuity_ok = (
+                        previous == raw.previous_sequence
+                        if raw.previous_sequence is not None and previous is not None
+                        else previous is None or snapshot.sequence == previous + 1
+                    )
+                    if not continuity_ok:
                         gaps += 1
                     previous_sequences[sequence_key] = snapshot.sequence
                 if on_snapshot is not None:
                     on_snapshot(snapshot)
         return ReplayReport(str(source), records, valid, malformed, gaps, first_ts, last_ts, tuple(sorted(venues)), tuple(errors), unknown_health)
+
+    def run_many(
+        self,
+        paths: Iterable[str | Path] | Mapping[str, str | Path],
+        expected_venues: Iterable[Venue | str] = (Venue.LIGHTER, Venue.BINANCE, Venue.HYPERLIQUID),
+        on_snapshot: Callable[[MarketSnapshot], None] | None = None,
+    ) -> MultiVenueReplayReport:
+        """Replay several venue files and apply one fail-closed panel gate."""
+
+        path_values = paths.values() if isinstance(paths, Mapping) else paths
+        reports = tuple(self.run(path, on_snapshot=on_snapshot) for path in path_values)
+        observed = sorted({venue for report in reports for venue in report.venues})
+        expected = tuple(sorted(str(venue.value if isinstance(venue, Venue) else venue) for venue in expected_venues))
+        missing = tuple(venue for venue in expected if venue not in observed)
+        return MultiVenueReplayReport(reports, expected, tuple(observed), missing)
+
+    # More explicit spelling for callers building a replay-health pipeline.
+    replay_health = run_many
 
 
 def _raw_from_payload(payload: dict) -> RawMarketEvent:
@@ -98,6 +147,8 @@ def _raw_from_payload(payload: dict) -> RawMarketEvent:
         funding_interval_s=_optional_int(raw.get("funding_interval_s")),
         next_funding_ts=_optional_int(raw.get("next_funding_ts")),
         open_interest=_optional_float(raw.get("open_interest")),
+        session_id=(str(raw["session_id"]) if raw.get("session_id") is not None else (str(payload["session_id"]) if payload.get("session_id") is not None else None)),
+        previous_sequence=_optional_int(raw.get("previous_sequence", payload.get("previous_sequence"))),
     )
 
 
