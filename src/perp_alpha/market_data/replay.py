@@ -42,6 +42,7 @@ class MarketReplay:
         first_ts: int | None = None
         last_ts: int | None = None
         venues: set[str] = set()
+        previous_sequences: dict[Venue, int] = {}
         errors: list[str] = []
         with source.open("r", encoding="utf-8") as handle:
             for line_no, line in enumerate(handle, start=1):
@@ -60,7 +61,11 @@ class MarketReplay:
                 venues.add(snapshot.venue.value)
                 first_ts = snapshot.ts_receive if first_ts is None else min(first_ts, snapshot.ts_receive)
                 last_ts = snapshot.ts_receive if last_ts is None else max(last_ts, snapshot.ts_receive)
-                gaps += snapshot.source_health.gap_count
+                if snapshot.sequence is not None:
+                    previous = previous_sequences.get(snapshot.venue)
+                    if previous is not None and snapshot.sequence != previous + 1:
+                        gaps += 1
+                    previous_sequences[snapshot.venue] = snapshot.sequence
                 if on_snapshot is not None:
                     on_snapshot(snapshot)
         return ReplayReport(str(source), records, valid, malformed, gaps, first_ts, last_ts, tuple(sorted(venues)), tuple(errors))
