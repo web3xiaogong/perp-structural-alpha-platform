@@ -1,9 +1,9 @@
 # Implementation Report
 
 **Date:** 2026-08-21  
-**Final status:** `IMPLEMENTATION_READY`  
-**Runtime mode:** `RESEARCH` / fixture `SHADOW` only  
-**Live execution:** `BLOCKED`  
+**Final status:** `RESEARCH_READY / PAPER_READY / CONTROLLED_LIVE_BLOCKED`  
+**Runtime mode:** `RESEARCH` / `SHADOW` / deterministic `PAPER`  
+**Live execution:** `BLOCKED_BY_DEFAULT`  
 **Alpha validation:** `NOT_RUN`
 
 ## 1. Gate summary
@@ -19,7 +19,13 @@
 | Restart recovery | PASS | unresolved hedge survives close/reopen and is exposed by `replay_state()` |
 | Markout/PnL attribution | PASS | positive adverse markout sign and base/reward-separated attribution |
 | Shadow runtime | READY | fixture evaluation produces synthetic quote with `orders_submitted=false` |
-| Unit tests | PASS | 15 unit tests |
+| Public receipt collector | PASS | Binance/Hyperliquid public BBO sources plus E-drive bronze/normalized/health writes |
+| Replay/health | PASS | normalized receipt replay reports malformed records and sequence gaps |
+| Pinned Nautilus bridge | PASS | commit inspection, event mapping, report mapping and fail-closed submit seam |
+| Paper runtime | PASS | deterministic maker/hedge adapters with causal ledger receipts |
+| Testnet seam | READY | `NautilusExecutionAdapter` + explicit `TESTNET` config gate; client injection remains required |
+| Controlled-live canary gate | BLOCKED | requires pinned reference, adapter, health, breaker and startup reconciliation |
+| Unit tests | PASS | 22 unit tests |
 | Integration/recovery tests | PASS | 3 integration tests |
 | Lint | PASS | `python -m ruff check src tests` |
 | Type check | PASS | `python -m mypy src tests` |
@@ -29,23 +35,23 @@
 ## 2. Implemented modules
 
 - `src/perp_alpha/domain/`: enums, canonical IDs and typed `MarketSnapshot`, `FairPrice`, `AlphaOpportunity`, `OrderIntent`, `FillReceipt`, `HedgeIntent`, `HedgeReceipt`, `RiskDecision`, health and exposure contracts.
-- `src/perp_alpha/market_data/`: BTC-PERP canonical mapping, timestamp/sequence-preserving normalizer and source health tracker.
+- `src/perp_alpha/market_data/`: BTC-PERP canonical mapping, timestamp/sequence-preserving normalizer, public BBO collectors, append-only receipts, replay and health reports.
 - `src/perp_alpha/fair/engine.py`: executable microprice, freshness/depth/spread weighting, median/MAD outlier rejection, contributor dispersion and confidence.
 - `src/perp_alpha/features/engine.py`: deterministic velocity, imbalance, microprice deviation, CVD, volatility and lag observations. No ML.
 - `src/perp_alpha/strategy/maker/`: one-sided BID_ONLY/ASK_ONLY/NONE policy and explicit quote lifecycle including cancel/fill race.
 - `src/perp_alpha/risk/`: fail-closed cross-venue gate, limits and GLOBAL/VENUE/SYMBOL/STRATEGY circuit breaker.
 - `src/perp_alpha/ledger/`: WAL SQLite schema, intent-before-effect writes, fill/hedge deduplication and restart replay.
-- `src/perp_alpha/execution/`: adapter protocol, offline-only in-memory adapter, causal coordinator, deterministic client IDs and reconciliation service.
+- `src/perp_alpha/execution/`: adapter protocol, paper adapter, pinned Nautilus execution wrapper, causal coordinator, deterministic client IDs, canary gate and reconciliation service.
 - `src/perp_alpha/analytics/`: positive-adverse markout convention and `EV_without_reward`/`EV_with_reward` PnL attribution.
 - `src/perp_alpha/funding/`, `rewards/`: observe-only funding normalization/scanner and independent bear/base/bull reward scenarios.
-- `src/perp_alpha/runtime/shadow.py`: real-contract-compatible fixture path with no order side effects.
+- `src/perp_alpha/runtime/`: real-contract-compatible shadow path and deterministic paper path.
 - `src/perp_alpha/admission.py`: evidence stages; paper, controlled-live and economic admission are hard-blocked.
-- `src/perp_alpha/adapters/`: explicit venue capability registry and offline Nautilus bridge seam; Extended/Nado/Pacifica/Hibachi remain unimplemented placeholders.
-- `src/perp_alpha/cli.py`: `validate-config`, `run-shadow`, `inspect-ledger`, `admission-status`.
+- `src/perp_alpha/adapters/`: explicit venue capability registry, pinned Nautilus bridge, event/report translation and execution wrapper; Extended/Nado/Pacifica/Hibachi remain custom-adapter placeholders.
+- `src/perp_alpha/cli.py`: `validate-config`, `run-shadow`, `collect-public`, `replay-health`, `run-paper`, `nautilus-status`, `canary-status`, `inspect-ledger`, `admission-status`.
 
 ## 3. Reused Nautilus boundary
 
-This repository does not reimplement Nautilus event bus, clock, cache, portfolio, order lifecycle, native Lighter/Binance/Hyperliquid adapters or single-venue reconciliation. The `execution/adapter.py` protocol is an offline seam for later Nautilus bridge/contract tests. Strategy code depends only on domain objects and never on venue REST/WS payloads.
+This repository does not reimplement Nautilus event bus, clock, cache, portfolio, order lifecycle, native Lighter/Binance/Hyperliquid adapters or single-venue reconciliation. `PinnedNautilusBridge` and `NautilusExecutionAdapter` define the pinned integration boundary; an injected Nautilus client remains required for testnet/live. Strategy code depends only on domain objects and never on venue REST/WS payloads.
 
 ## 4. Ledger schema and causal guarantees
 
@@ -57,7 +63,8 @@ The configured durable path is resolved from `CRYPTO_RESEARCH_DATA_ROOT` and, by
 E:\CryptoResearchDataLake\health\perp_structural_alpha\ledger.sqlite3
 ```
 
-No market data or durable ledger was collected during this implementation turn.
+Fixture receipts and paper ledger smoke tests were written under the resolved
+E-drive root; no live private account data or live orders were used.
 
 ## 5. Test evidence
 
@@ -78,9 +85,9 @@ The shadow CLI output showed a trusted two-contributor fair, a synthetic `BID_ON
 
 ## 6. Remaining blockers
 
-- public/replay or venue-provided L2, trades, funding, mark/index, OI and health receipts;
-- Nautilus bridge and native adapter contract tests for the exact pinned version;
-- future, separately authorized testnet/paper/controlled-live configuration;
+- venue-provided L2, trades, funding, mark/index, OI and private-fill receipts;
+- Nautilus native client wiring and venue contract tests for the exact pinned version;
+- separately authorized testnet execution with real reconciliation;
 - real maker-fill → hedge-fill receipts, latency, fees, slippage, reconciliation and restart evidence;
 - independent OOS `NetMakerEdge_bps` and strategy admission.
 

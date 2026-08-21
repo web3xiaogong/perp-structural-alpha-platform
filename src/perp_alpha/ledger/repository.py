@@ -35,14 +35,14 @@ class LedgerRepository:
     def insert_order_intent(self, intent: OrderIntent, status: str = "PENDING") -> None:
         with self._lock, self._db:
             self._db.execute(
-                "INSERT INTO order_intents VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO order_intents (intent_id, strategy_id, causal_parent_id, venue, symbol, side, quantity, limit_price, post_only, reduce_only, client_order_id, status, created_at, expires_at, policy_version, risk_decision_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (intent.intent_id, intent.strategy_id, intent.causal_parent_id, intent.venue.value, intent.symbol, intent.side, intent.quantity, intent.limit_price, int(intent.post_only), int(intent.reduce_only), intent.client_order_id, status, intent.created_at, intent.expires_at, intent.policy_version, intent.risk_decision_id),
             )
 
     def insert_order_attempt(self, intent_id: str, command: str, attempt: int, status: str, response: Any, created_at: int) -> str:
         attempt_id = new_id("attempt")
         with self._lock, self._db:
-            self._db.execute("INSERT INTO order_attempts VALUES (?, ?, ?, ?, ?, ?)", (attempt_id, intent_id, attempt, command, status, json.dumps(response, default=str)))
+            self._db.execute("INSERT INTO order_attempts VALUES (?, ?, ?, ?, ?, ?, ?)", (attempt_id, intent_id, attempt, command, status, json.dumps(response, default=str), created_at))
         return attempt_id
 
     def update_order_status(self, intent_id: str, status: str) -> None:

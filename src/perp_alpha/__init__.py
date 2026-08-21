@@ -1,8 +1,8 @@
 """Perp Structural Alpha Engine.
 
-The package is deliberately research-only.  Live execution is hard-disabled at
-the domain boundary and can only be enabled by a future, separately reviewed
-implementation.
+The package is default-safe: research, shadow and paper modes have no venue
+side effects. Testnet and controlled-live require an explicitly injected
+pinned Nautilus adapter plus independent safety gates.
 """
 
 from .domain.enums import (
@@ -48,4 +48,3 @@ __all__ = [
     "RiskDecision",
     "SourceHealth",
 ]
-

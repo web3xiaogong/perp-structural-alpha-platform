@@ -27,4 +27,10 @@ class Phase1Config:
     min_oos_sessions: int = 5
     confidence_threshold: float = 0.95
     execution_enabled: bool = False
-
+    execution_adapter: str = "none"
+    testnet_execution_enabled: bool = False
+    controlled_live_ack: bool = False
+    canary_id: str | None = None
+    max_unknown_commands: int = 0
+    paper_fill_ratio: float = 1.0
+    paper_slippage_bps: float = 0.0

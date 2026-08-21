@@ -7,6 +7,7 @@ from perp_alpha.domain.ids import deterministic_client_order_id, new_id
 from perp_alpha.domain.models import FillReceipt, HedgeIntent, HedgeReceipt, OrderIntent, RiskDecision, UnhedgedExposure
 from perp_alpha.ledger.repository import LedgerRepository
 from perp_alpha.risk.gate import RiskGate
+from .canary import ControlledLiveCanary
 from .adapter import ExecutionAdapter
 
 
@@ -21,15 +22,25 @@ class CommandOutcome:
 class ExecutionCoordinator:
     """Causal order/fill/hedge coordinator; no blind retries on UNKNOWN."""
 
-    def __init__(self, ledger: LedgerRepository, risk: RiskGate, maker: ExecutionAdapter, hedge: ExecutionAdapter) -> None:
+    def __init__(
+        self,
+        ledger: LedgerRepository,
+        risk: RiskGate,
+        maker: ExecutionAdapter,
+        hedge: ExecutionAdapter,
+        canary: ControlledLiveCanary | None = None,
+    ) -> None:
         self.ledger = ledger
         self.risk = risk
         self.maker = maker
         self.hedge = hedge
+        self.canary = canary
 
     def submit_maker(self, intent: OrderIntent, now_ms: int, risk_decision: RiskDecision | None = None) -> CommandOutcome:
         if risk_decision is None or not risk_decision.approved:
             raise PermissionError("maker dispatch requires an approved RiskDecision; coordinator cannot bypass RiskGate")
+        if self.canary is not None:
+            self.canary.require_armed()
         self.ledger.record_risk_decision(risk_decision, now_ms)
         self.ledger.insert_order_intent(intent)
         self.ledger.insert_order_attempt(intent.intent_id, "submit_maker", 0, "PENDING", {"client_order_id": intent.client_order_id}, now_ms)
@@ -70,6 +81,8 @@ class ExecutionCoordinator:
         return hedge_intent
 
     def submit_hedge(self, hedge_intent: HedgeIntent, now_ms: int, attempt: int = 0) -> HedgeReceipt:
+        if self.canary is not None:
+            self.canary.require_armed()
         client_id = deterministic_client_order_id("HEDGE", hedge_intent.hedge_intent_id, self.hedge.venue.value, attempt)
         order_intent = OrderIntent(
             intent_id=new_id("order"),

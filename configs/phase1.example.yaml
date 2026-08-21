@@ -14,9 +14,18 @@
   "risk": {
     "max_unhedged_notional": 100.0,
     "max_unhedged_age_ms": 2000,
-    "max_order_notional": 100.0
+    "max_order_notional": 100.0,
+    "max_unknown_commands": 0
   },
   "quote_policy": {"minimum_edge_bps": 5.0},
+  "execution": {
+    "adapter": "none",
+    "enable_testnet": false,
+    "controlled_live_ack": false,
+    "canary_id": null,
+    "paper_fill_ratio": 1.0,
+    "paper_slippage_bps": 0.0
+  },
   "storage": {
     "data_root": "E:\\CryptoResearchDataLake",
     "ledger_path": "health/perp_structural_alpha/ledger.sqlite3"

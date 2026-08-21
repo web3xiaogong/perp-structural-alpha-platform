@@ -4,14 +4,21 @@ import argparse
 import json
 
 from perp_alpha.admission import AdmissionFramework
+from perp_alpha.adapters.nautilus_bridge import inspect_pinned_reference
 from perp_alpha.config.loader import load_config, validate_config
-from perp_alpha.domain.enums import AdmissionStage, Venue
+from perp_alpha.domain.enums import AdmissionStage, RuntimeMode, Venue
 from perp_alpha.domain.models import utc_now_ms
+from perp_alpha.execution.canary import ControlledLiveCanary
+from perp_alpha.execution.coordinator import ExecutionCoordinator
+from perp_alpha.execution.paper import PaperExecutionAdapter
 from perp_alpha.fair.engine import CompositeFairEngine, FairEngineConfig
 from perp_alpha.features.engine import FeatureEngine
 from perp_alpha.ledger.repository import LedgerRepository
+from perp_alpha.market_data.collector import BinanceBookTickerSource, HyperliquidL2Source, PublicMarketCollector, PublicSnapshotSource
 from perp_alpha.market_data.normalizer import MarketDataNormalizer, RawMarketEvent
+from perp_alpha.market_data.replay import MarketReplay
 from perp_alpha.risk.gate import RiskGate, RiskLimits
+from perp_alpha.runtime.paper import PaperRuntime
 from perp_alpha.runtime.shadow import ShadowRuntime
 from perp_alpha.strategy.maker.policy import OneSidedMakerPolicy, QuotePolicyConfig
 
@@ -23,6 +30,24 @@ def _parser() -> argparse.ArgumentParser:
     validate.add_argument("--config", default="configs/phase1.example.yaml")
     shadow = sub.add_parser("run-shadow")
     shadow.add_argument("--config", default="configs/phase1.example.yaml")
+    collect = sub.add_parser("collect-public")
+    collect.add_argument("--config", default="configs/phase1.example.yaml")
+    collect.add_argument("--iterations", type=int, default=1)
+    collect.add_argument("--interval-s", type=float, default=0.0)
+    collect.add_argument("--fixture", action="store_true", help="use deterministic fixture sources; no network")
+    replay = sub.add_parser("replay-health")
+    replay.add_argument("--path", required=True)
+    paper = sub.add_parser("run-paper")
+    paper.add_argument("--config", default="configs/paper.example.yaml")
+    nautilus = sub.add_parser("nautilus-status")
+    nautilus.add_argument("--reference", default=r"C:\Users\张秀灏\Documents\ChatGPT\_references\nautilus_trader")
+    canary = sub.add_parser("canary-status")
+    canary.add_argument("--config", default="configs/phase1.example.yaml")
+    canary.add_argument("--reference", default=r"C:\Users\张秀灏\Documents\ChatGPT\_references\nautilus_trader")
+    canary.add_argument("--adapter-ready", action="store_true")
+    canary.add_argument("--reconciliation-ready", action="store_true")
+    canary.add_argument("--source-health-ok", action="store_true")
+    canary.add_argument("--breaker-clear", action="store_true")
     inspect = sub.add_parser("inspect-ledger")
     inspect.add_argument("--ledger", default=None)
     sub.add_parser("admission-status")
@@ -38,7 +63,7 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as exc:
             print(json.dumps({"status": "BLOCKED", "error": str(exc)}))
             return 1
-        print(json.dumps({"status": "PASS" if not errors else "BLOCKED", "errors": errors, "live_execution": False}, indent=2))
+        print(json.dumps({"status": "PASS" if not errors else "BLOCKED", "errors": errors, "runtime_mode": config.runtime_mode.value, "live_execution": config.live_execution_enabled}, indent=2))
         return 0 if not errors else 1
     if args.command == "inspect-ledger":
         if args.ledger is None:
@@ -54,6 +79,82 @@ def main(argv: list[str] | None = None) -> int:
         framework = AdmissionFramework()
         gate_result = framework.evaluate(AdmissionStage.RESEARCH_ONLY, {"code_contracts": True}, 0)
         print(json.dumps({"stage": gate_result.stage.value, "status": gate_result.reason, "live_execution": False}, indent=2))
+        return 0
+    if args.command == "nautilus-status":
+        status = inspect_pinned_reference(args.reference)
+        print(json.dumps({"repository": "https://github.com/nautechsystems/nautilus_trader", "path": status.path, "expected_commit": status.expected_commit, "actual_commit": status.actual_commit, "matches": status.matches, "reason": status.reason}, indent=2))
+        return 0 if status.matches else 1
+    if args.command == "canary-status":
+        config = load_config(args.config)
+        status = inspect_pinned_reference(args.reference)
+        decision = ControlledLiveCanary(config).assess(
+            reference=status,
+            adapter_ready=args.adapter_ready,
+            reconciliation_ready=args.reconciliation_ready,
+            source_health_ok=args.source_health_ok,
+            circuit_breaker_clear=args.breaker_clear,
+        )
+        print(json.dumps({"status": "ARMED" if decision.armed else "BLOCKED", **decision.__dict__}, indent=2, default=str))
+        return 0 if decision.armed else 1
+    if args.command == "replay-health":
+        report = MarketReplay().run(args.path)
+        print(json.dumps({"status": "PASS" if report.healthy else "BLOCKED", **report.__dict__}, indent=2, default=str))
+        return 0 if report.healthy else 1
+    if args.command == "collect-public":
+        config = load_config(args.config)
+        errors = validate_config(config)
+        if errors:
+            print(json.dumps({"status": "BLOCKED", "errors": errors}))
+            return 1
+        if args.fixture:
+            class FixtureSource:
+                def __init__(self, venue: Venue, symbol: str, bid: float, ask: float) -> None:
+                    self.venue, self.symbol, self.bid, self.ask = venue, symbol, bid, ask
+                    self.sequence = 0
+
+                def fetch(self, receive_ts: int | None = None) -> RawMarketEvent:
+                    ts = receive_ts or utc_now_ms()
+                    self.sequence += 1
+                    return RawMarketEvent(self.venue, self.symbol, ts, ts, self.sequence, self.bid, self.ask, 1.0, 1.0)
+
+            sources: list[PublicSnapshotSource] = [FixtureSource(Venue.BINANCE, "BTCUSDT", 99_999.0, 100_001.0), FixtureSource(Venue.HYPERLIQUID, "BTC", 100_000.0, 100_002.0)]
+        else:
+            sources = [BinanceBookTickerSource(), HyperliquidL2Source()]
+        manifest = PublicMarketCollector(config.data_root, sources).run(args.iterations, args.interval_s)
+        print(json.dumps({"status": "PASS", **manifest}, indent=2, default=str))
+        return 0
+    if args.command == "run-paper":
+        config = load_config(args.config)
+        errors = validate_config(config)
+        if errors or config.runtime_mode is not RuntimeMode.PAPER:
+            print(json.dumps({"status": "BLOCKED", "errors": errors or ["config runtime.mode must be PAPER"]}, indent=2))
+            return 1
+        now = utc_now_ms()
+        normalizer = MarketDataNormalizer()
+        external = [
+            normalizer.normalize(RawMarketEvent(Venue.BINANCE, "BTCUSDT", now, now, 1, 99_999.0, 100_001.0, 5.0, 5.0)),
+            normalizer.normalize(RawMarketEvent(Venue.HYPERLIQUID, "BTC", now, now, 1, 100_000.0, 100_002.0, 5.0, 5.0)),
+        ]
+        local = normalizer.normalize(RawMarketEvent(Venue.LIGHTER, "BTC-PERP", now, now, 1, 99_899.0, 99_901.0, 2.0, 2.0))
+        risk = RiskGate(RiskLimits(max_unhedged_notional=config.max_unhedged_notional, max_unhedged_age_ms=config.max_unhedged_age_ms, max_order_notional=config.max_order_notional, max_unknown_commands=config.max_unknown_commands))
+        ledger = LedgerRepository(config.ledger_path)
+        paper_runtime = PaperRuntime(
+            ShadowRuntime(
+                CompositeFairEngine(FairEngineConfig(max_age_ms=config.fair_max_age_ms)),
+                FeatureEngine(),
+                risk,
+                OneSidedMakerPolicy(QuotePolicyConfig(minimum_edge_bps=config.quote_min_edge_bps)),
+            ),
+            ExecutionCoordinator(
+                ledger,
+                risk,
+                PaperExecutionAdapter(Venue.LIGHTER, config.paper_fill_ratio, config.paper_slippage_bps),
+                PaperExecutionAdapter(Venue.BINANCE, config.paper_fill_ratio, config.paper_slippage_bps),
+            ),
+        )
+        result = paper_runtime.step(external, local, 0.0, now)
+        ledger.close()
+        print(json.dumps({"status": "PAPER_READY", **result}, indent=2, default=str))
         return 0
     if args.command == "run-shadow":
         config = load_config(args.config)

@@ -31,9 +31,19 @@ class ShadowRuntime:
         inventory: float,
         now_ms: int,
     ) -> dict:
+        fair, feature, risk, quote = self.evaluate_objects(external_snapshots, local, inventory, now_ms)
+        return {"fair": asdict(fair), "features": asdict(feature), "risk": asdict(risk), "quote": asdict(quote), "synthetic": True, "orders_submitted": False}
+
+    def evaluate_objects(
+        self,
+        external_snapshots: list[MarketSnapshot],
+        local: MarketSnapshot,
+        inventory: float,
+        now_ms: int,
+    ):
         fair = self.fair_engine.compute(external_snapshots, now_ms, local.canonical_symbol)
         external = external_snapshots[0] if external_snapshots else local
         feature = self.features.update(external, local, fair)
         risk = self.risk.evaluate_quote(fair, local, inventory, 0.001, now_ms)
         quote = self.policy.decide(fair, local, risk, feature, now_ms)
-        return {"fair": asdict(fair), "features": asdict(feature), "risk": asdict(risk), "quote": asdict(quote), "synthetic": True, "orders_submitted": False}
+        return fair, feature, risk, quote

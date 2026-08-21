@@ -16,7 +16,13 @@ No module in this repository requests credentials or contacts a private venue. T
 python -m pip install -e .
 python -m perp_alpha.cli validate-config
 python -m perp_alpha.cli run-shadow
+python -m perp_alpha.cli collect-public --fixture --iterations 2
+python -m perp_alpha.cli run-paper --config configs/paper.example.yaml
 python -m pytest
 ```
 
 All future market datasets and durable ledger files must resolve under `E:\CryptoResearchDataLake` via `CRYPTO_RESEARCH_DATA_ROOT`; invalid or unwritable roots fail closed.
+
+`nautilus-status`, `replay-health`, and `canary-status` expose the pinned
+adapter, receipt replay, and controlled-live gates. Live mode is never enabled
+by the default configuration.
