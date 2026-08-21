@@ -39,6 +39,12 @@ metadata, open-interest, sequence-gap, and source-key failures. Adapter-native
 sequence semantics stay in Nautilus; the collector preserves IDs without
 inventing consecutive-counter gaps for batch/update streams.
 
+`collect-nautilus-windows` runs sequential bounded sessions under one slug;
+`verify-continuous` then validates retained manifests, quality reports, E-drive
+path confinement, UTC partitions, source coverage and normalized replay. The
+report separates `retention_status` from `replay_status` so a missing artifact
+cannot be hidden by a healthy live window.
+
 The strategy layer has no Binance REST, Lighter signer, or Hyperliquid payload knowledge. It consumes domain contracts. Nautilus is the future runtime provider for event bus, clock, cache, portfolio, order lifecycle and single-venue reconciliation; the custom modules here cover only cross-venue semantics.
 
 Phase 1 is BTC-PERP only: Binance and Hyperliquid are fair contributors, Lighter is maker, and Binance is primary hedge. `ShadowRuntime` produces quote decisions but has no order side effect.

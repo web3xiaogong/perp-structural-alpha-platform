@@ -38,6 +38,17 @@ All future market datasets and durable ledger files must resolve under `E:\Crypt
 adapter, receipt replay, and controlled-live gates. Live mode is never enabled
 by the default configuration.
 
+For multi-window public collection and retained normalized-record replay:
+
+```powershell
+python -m perp_alpha.cli collect-nautilus-windows --window-s 10 --windows 3 --slug perp_structural_alpha_native_windows
+python -m perp_alpha.cli verify-continuous --slug perp_structural_alpha_native_windows
+```
+
+The verifier checks every manifest and quality report, E-drive path confinement,
+UTC date partitions, malformed records, source coverage, and sequence semantics.
+It reports `retention_status` and `replay_status` independently.
+
 Sequence-bearing collection uses `NautilusSequenceStreamSource` with an
 injected pinned Nautilus public stream. The Lighter, Binance depth, and
 Hyperliquid L2 parsers preserve venue sequence fields when present; a missing
@@ -72,3 +83,10 @@ Missing open interest, venue metadata, sequence health, or sources remain
 `BLOCKED`. The current Windows smoke uses the same-version
 `nautilus-trader==2.0.0rc3` wheel while the pinned source reference is checked
 separately by `nautilus-status`.
+
+The exact pinned-source Windows build is reproducible with
+`scripts/build_nautilus_pinned_windows.ps1`. It validates commit
+`2114cf6f761429e0adb5ca9596fcd7b895b16011` and keeps pip/temp/wheel output under
+`E:\CryptoResearchDataLake\_work`. On this host the attempt is currently
+blocked because the MSVC `link.exe` toolchain is not installed; the wheel must
+not be treated as source-build evidence.

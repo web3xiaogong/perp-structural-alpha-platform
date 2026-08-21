@@ -8,6 +8,7 @@ from perp_alpha.market_data.continuous import (
     NautilusDatasetStreamSource,
     build_quality_report,
 )
+from perp_alpha.market_data.windowed import verify_continuous_retention
 
 
 class Source:
@@ -75,6 +76,25 @@ def test_engine_validated_batch_sequence_is_preserved_without_local_gap_inferenc
     assert len(records) == 1
     rows = [json.loads(line) for line in records[0].read_text(encoding="utf-8").splitlines()]
     assert [row["sequence"] for row in rows] == [1_000_000, 1_000_079]
+
+
+def test_continuous_retention_replay_validates_manifest_paths_and_partitions(tmp_path):
+    source = Source("l2", Venue.BINANCE)
+    ContinuousResearchCollector(tmp_path, [source], slug="windowed", expected_datasets=("l2",)).run(iterations=2)
+    report = verify_continuous_retention(
+        tmp_path,
+        slug="windowed",
+        expected_venues=(Venue.BINANCE,),
+        expected_datasets=("l2",),
+    )
+    assert report.healthy
+    assert report.manifest_count == 1
+    assert report.quality_report_count == 1
+    assert report.records == 2
+    assert report.malformed_records == 0
+    assert report.missing_sources == ()
+    assert report.retention_healthy
+    assert report.replay_healthy
 
 
 def test_generic_parser_and_stream_preserve_session_and_payload():

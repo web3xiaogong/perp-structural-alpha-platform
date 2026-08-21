@@ -27,6 +27,7 @@ from .nautilus_runtime import (
     NautilusVenueSpec,
     inspect_nautilus_runtime,
 )
+from .windowed import ContinuousReplayReport, collect_nautilus_windows, replay_to_dict, verify_continuous_retention
 
 __all__ = [
     "CANONICAL_SYMBOL", "VenueSymbolMap", "canonicalize", "HealthTracker", "MarketDataNormalizer", "RawMarketEvent",
@@ -37,4 +38,5 @@ __all__ = [
     "ContinuousResearchCollector", "ContinuousDatasetReport",
     "NautilusVenueSpec", "DEFAULT_NAUTILUS_SPECS", "CONTINUOUS_DATASETS",
     "NautilusContinuousRuntime", "inspect_nautilus_runtime",
+    "ContinuousReplayReport", "collect_nautilus_windows", "verify_continuous_retention", "replay_to_dict",
 ]

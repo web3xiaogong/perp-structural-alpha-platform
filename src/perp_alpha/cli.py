@@ -19,6 +19,7 @@ from perp_alpha.market_data.normalizer import MarketDataNormalizer, RawMarketEve
 from perp_alpha.market_data.replay import MarketReplay
 from perp_alpha.market_data.continuous import ContinuousResearchCollector, DatasetObservation
 from perp_alpha.market_data.nautilus_runtime import NautilusContinuousRuntime, inspect_nautilus_runtime
+from perp_alpha.market_data.windowed import collect_nautilus_windows, replay_to_dict, verify_continuous_retention
 from perp_alpha.risk.gate import RiskGate, RiskLimits
 from perp_alpha.runtime.paper import PaperRuntime
 from perp_alpha.runtime.shadow import ShadowRuntime
@@ -47,6 +48,15 @@ def _parser() -> argparse.ArgumentParser:
     collect_nautilus.add_argument("--config", default="configs/phase1.example.yaml")
     collect_nautilus.add_argument("--window-s", type=float, default=60.0)
     collect_nautilus.add_argument("--slug", default="perp_structural_alpha")
+    collect_windows = sub.add_parser("collect-nautilus-windows")
+    collect_windows.add_argument("--config", default="configs/phase1.example.yaml")
+    collect_windows.add_argument("--window-s", type=float, default=10.0)
+    collect_windows.add_argument("--windows", type=int, default=3)
+    collect_windows.add_argument("--interval-s", type=float, default=0.0)
+    collect_windows.add_argument("--slug", default="perp_structural_alpha_native_windows")
+    verify_continuous = sub.add_parser("verify-continuous")
+    verify_continuous.add_argument("--config", default="configs/phase1.example.yaml")
+    verify_continuous.add_argument("--slug", required=True)
     replay = sub.add_parser("replay-health")
     replay.add_argument("--path", required=True, nargs="+")
     replay.add_argument("--expected-venue", action="append", dest="expected_venues", choices=[venue.value for venue in Venue], default=None)
@@ -207,6 +217,39 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print(json.dumps({"status": "PASS" if manifest["health_ready"] else "BLOCKED", **manifest}, indent=2, default=str))
         return 0 if manifest["health_ready"] else 1
+    if args.command == "collect-nautilus-windows":
+        config = load_config(args.config)
+        errors = validate_config(config)
+        if errors:
+            print(json.dumps({"status": "BLOCKED", "errors": errors}))
+            return 1
+        try:
+            report = collect_nautilus_windows(
+                config.data_root,
+                window_s=args.window_s,
+                windows=args.windows,
+                interval_s=args.interval_s,
+                slug=args.slug,
+            )
+        except Exception as exc:
+            print(json.dumps({"status": "BLOCKED", "reason": f"{type(exc).__name__}:{exc}", "research_only": True, "orders_submitted": False}, indent=2))
+            return 1
+        print(json.dumps(report, indent=2, default=str))
+        return 0 if report["status"] == "PASS" else 1
+    if args.command == "verify-continuous":
+        config = load_config(args.config)
+        errors = validate_config(config)
+        if errors:
+            print(json.dumps({"status": "BLOCKED", "errors": errors}))
+            return 1
+        try:
+            continuous_report = verify_continuous_retention(config.data_root, slug=args.slug)
+            payload = {"status": "PASS" if continuous_report.healthy else "BLOCKED", **replay_to_dict(continuous_report), "research_only": True, "orders_submitted": False}
+        except Exception as exc:
+            print(json.dumps({"status": "BLOCKED", "reason": f"{type(exc).__name__}:{exc}", "research_only": True, "orders_submitted": False}, indent=2))
+            return 1
+        print(json.dumps(payload, indent=2, default=str))
+        return 0 if continuous_report.healthy else 1
     if args.command == "run-paper":
         config = load_config(args.config)
         errors = validate_config(config)

@@ -23,12 +23,13 @@
 | Replay/health | PASS | normalized receipt replay reports malformed records, sequence gaps, unknown sequence health and session-aware reconnects |
 | Sequence-bearing public stream | READY | injected pinned Nautilus stream source, Lighter/Binance/Hyperliquid event parsers, reconnect/session provenance |
 | Continuous research dataset | READY | bounded multi-dataset supervisor for BBO/L2/trades/mark-index/funding/OI/fees/metadata with E-drive manifests |
+| Multi-window retention/replay | PASS | 3 sequential 10 s native windows, 3 manifests/quality reports, 24 normalized partitions and 6,296 records replayed with zero malformed/path/timestamp/source/sequence failures |
 | Native Nautilus public runtime | PASS (bounded window) | actual Lighter/Binance/Hyperliquid factories inject callbacks; Binance fee/metadata and OI callbacks arrive, Hyperliquid OI arrives as custom data, and Lighter OI is explicitly sourced from the public `orderBookDetails` sidecar |
 | Pinned Nautilus bridge | PASS | commit inspection, event mapping, report mapping and fail-closed submit seam |
 | Paper runtime | PASS | deterministic maker/hedge adapters with causal ledger receipts |
 | Testnet seam | READY | `NautilusExecutionAdapter` + explicit `TESTNET` config gate; client injection remains required |
 | Controlled-live canary gate | BLOCKED | requires pinned reference, adapter, health, breaker and startup reconciliation |
-| Unit tests | PASS | 35 unit tests |
+| Unit tests | PASS | 36 unit tests |
 | Integration/recovery tests | PASS | 3 integration tests |
 | Lint | PASS | `python -m ruff check src tests` |
 | Type check | PASS | `python -m mypy src tests` |
@@ -90,7 +91,7 @@ Executed successfully:
 python -m ruff check src tests
 python -m mypy src tests
 python -m pytest
-35 passed
+36 passed
 python -m compileall -q src tests
 python -m perp_alpha.cli validate-config
 python -m perp_alpha.cli run-shadow
@@ -102,7 +103,7 @@ The shadow CLI output showed a trusted two-contributor fair, a synthetic `BID_ON
 ## 6. Remaining blockers
 
 - multi-window continuity, retention, and replay evidence beyond the bounded smoke;
-- exact pinned-source Windows build (the source reference is pinned and verified, while the current public smoke uses the same-version wheel because this host lacks the required MSVC/patchelf build toolchain);
+- exact pinned-source Windows build (the commit is pinned and the reproducible E-drive build script is present, but this host lacks the MSVC `link.exe` toolchain; the current public smoke uses the same-version wheel);
 - separately authorized testnet execution with real reconciliation;
 - real maker-fill → hedge-fill receipts, latency, fees, slippage, reconciliation and restart evidence;
 - independent OOS `NetMakerEdge_bps` and strategy admission.
