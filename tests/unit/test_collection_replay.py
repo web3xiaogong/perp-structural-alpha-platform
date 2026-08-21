@@ -1,7 +1,8 @@
 import json
 
 from perp_alpha.domain.enums import Venue
-from perp_alpha.market_data.collector import PublicMarketCollector
+from perp_alpha.adapters.nautilus_bridge import PinnedNautilusBridge
+from perp_alpha.market_data.collector import NautilusSnapshotSource, PublicMarketCollector
 from perp_alpha.market_data.normalizer import RawMarketEvent
 from perp_alpha.market_data.replay import MarketReplay
 
@@ -36,3 +37,12 @@ def test_replay_marks_malformed_receipt_blocked(tmp_path):
     report = MarketReplay().run(path)
     assert report.malformed_records == 1
     assert report.healthy is False
+
+
+def test_nautilus_snapshot_source_preserves_sequence():
+    bridge = PinnedNautilusBridge(Venue.LIGHTER)
+    source = NautilusSnapshotSource(bridge, "BTC-PERP", lambda: {"instrument_id": "BTC-PERP", "ts_event": 1000, "ts_init": 1001, "seq": 7, "bid_price": 99.0, "ask_price": 101.0, "bid_size": 2.0, "ask_size": 2.0})
+    event = source.fetch(1002)
+    assert event.venue is Venue.LIGHTER
+    assert event.sequence == 7
+    assert event.ts_receive == 1002

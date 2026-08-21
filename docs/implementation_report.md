@@ -25,7 +25,7 @@
 | Paper runtime | PASS | deterministic maker/hedge adapters with causal ledger receipts |
 | Testnet seam | READY | `NautilusExecutionAdapter` + explicit `TESTNET` config gate; client injection remains required |
 | Controlled-live canary gate | BLOCKED | requires pinned reference, adapter, health, breaker and startup reconciliation |
-| Unit tests | PASS | 22 unit tests |
+| Unit tests | PASS | 23 unit tests |
 | Integration/recovery tests | PASS | 3 integration tests |
 | Lint | PASS | `python -m ruff check src tests` |
 | Type check | PASS | `python -m mypy src tests` |
@@ -65,6 +65,12 @@ E:\CryptoResearchDataLake\health\perp_structural_alpha\ledger.sqlite3
 
 Fixture receipts and paper ledger smoke tests were written under the resolved
 E-drive root; no live private account data or live orders were used.
+
+A bounded real public HTTP smoke test reached both Binance and Hyperliquid and
+wrote receipts under the same root. Its health gate correctly remained
+`BLOCKED` because REST BBO responses did not provide sequence continuity;
+health-ready collection must use the pinned Nautilus event stream or another
+sequence-bearing source.
 
 ## 5. Test evidence
 

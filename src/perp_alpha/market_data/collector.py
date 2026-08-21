@@ -175,6 +175,7 @@ class PublicMarketCollector:
         self.sources = sources
         self.normalizer = normalizer or MarketDataNormalizer()
         self.started_at = utc_now_ms()
+        self.session_id = f"collector-{self.started_at}"
         self.counts: dict[str, int] = {source.venue.value: 0 for source in sources}
         self.failures: dict[str, int] = {source.venue.value: 0 for source in sources}
 
@@ -188,7 +189,7 @@ class PublicMarketCollector:
                 snapshot = self.normalizer.normalize(raw)
                 self._write_receipts(raw, snapshot)
                 self.counts[key] += 1
-                result = CollectorResult(source.__class__.__name__, source.venue, snapshot.canonical_symbol, snapshot.source_health.status.value, snapshot.ts_receive, snapshot.sequence)
+                result = CollectorResult(source.__class__.__name__, source.venue, snapshot.canonical_symbol, snapshot.source_health.status.value, snapshot.ts_receive, snapshot.sequence, snapshot.source_reason)
             except Exception as exc:  # collector must report failure and continue other sources
                 self.failures[key] += 1
                 health = self.normalizer.mark_disconnected(source.venue, f"collector_error:{type(exc).__name__}")
@@ -208,6 +209,7 @@ class PublicMarketCollector:
         finished = utc_now_ms()
         manifest = {
             "schema": "perp-alpha-collector-manifest-v1",
+            "session_id": self.session_id,
             "started_at": self.started_at,
             "finished_at": finished,
             "resolved_data_root": str(self.paths.root),
@@ -215,6 +217,7 @@ class PublicMarketCollector:
             "counts": self.counts,
             "failures": self.failures,
             "results": [asdict(result) for result in all_results],
+            "health_ready": all(result.status == HealthStatus.HEALTHY.value for result in all_results) and not any(self.failures.values()),
             "research_only": True,
             "orders_submitted": False,
         }
@@ -226,8 +229,8 @@ class PublicMarketCollector:
         date = datetime.fromtimestamp(snapshot.ts_receive / 1000, tz=timezone.utc).date().isoformat()
         bronze = self.paths.bronze / raw.venue.value / "bbo" / f"date={date}" / "receipts.jsonl"
         normalized = self.paths.normalized / raw.venue.value / "bbo" / f"date={date}" / "snapshots.jsonl"
-        self._append(bronze, {"schema": "perp-alpha-raw-market-v1", "raw": asdict(raw), "captured_at": snapshot.ts_receive})
-        self._append(normalized, {"schema": "perp-alpha-market-snapshot-v1", "snapshot": asdict(snapshot)})
+        self._append(bronze, {"schema": "perp-alpha-raw-market-v1", "session_id": self.session_id, "raw": asdict(raw), "captured_at": snapshot.ts_receive})
+        self._append(normalized, {"schema": "perp-alpha-market-snapshot-v1", "session_id": self.session_id, "snapshot": asdict(snapshot)})
         self._write_health(raw.venue, snapshot.canonical_symbol, snapshot.source_health, snapshot.ts_receive, snapshot.source_reason)
 
     def _write_health(self, venue: Venue, symbol: str, health: Any, ts_receive: int, reason: str | None) -> None:
