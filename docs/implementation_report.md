@@ -28,7 +28,7 @@
 | Paper runtime | PASS | deterministic maker/hedge adapters with causal ledger receipts |
 | Testnet seam | READY | `NautilusExecutionAdapter` + explicit `TESTNET` config gate; client injection remains required |
 | Controlled-live canary gate | BLOCKED | requires pinned reference, adapter, health, breaker and startup reconciliation |
-| Unit tests | PASS | 34 unit tests |
+| Unit tests | PASS | 35 unit tests |
 | Integration/recovery tests | PASS | 3 integration tests |
 | Lint | PASS | `python -m ruff check src tests` |
 | Type check | PASS | `python -m mypy src tests` |
@@ -90,7 +90,7 @@ Executed successfully:
 python -m ruff check src tests
 python -m mypy src tests
 python -m pytest
-34 passed
+35 passed
 python -m compileall -q src tests
 python -m perp_alpha.cli validate-config
 python -m perp_alpha.cli run-shadow
