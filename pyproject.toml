@@ -11,6 +11,7 @@ dependencies = []
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.10"]
+nautilus-pinned = ["nautilus-trader @ git+https://github.com/nautechsystems/nautilus_trader.git@2114cf6f761429e0adb5ca9596fcd7b895b16011#subdirectory=python"]
 
 [project.scripts]
 perp-alpha = "perp_alpha.cli:main"
@@ -29,4 +30,3 @@ addopts = "-q"
 [tool.ruff]
 line-length = 100
 target-version = "py311"
-

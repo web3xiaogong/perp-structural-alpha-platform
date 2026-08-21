@@ -5,7 +5,7 @@ import time
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Protocol
+from typing import TYPE_CHECKING, Any, Callable, Protocol
 from urllib.request import Request, urlopen
 
 from perp_alpha.domain.enums import HealthStatus, Venue
@@ -13,6 +13,9 @@ from perp_alpha.domain.models import MarketSnapshot, utc_now_ms
 from perp_alpha.storage.manifests import SessionManifestWriter
 from perp_alpha.storage.paths import StoragePaths
 from .normalizer import MarketDataNormalizer, RawMarketEvent
+
+if TYPE_CHECKING:
+    from perp_alpha.adapters.nautilus_bridge import PinnedNautilusBridge
 
 
 class PublicSnapshotSource(Protocol):
@@ -130,6 +133,36 @@ class ConfiguredBookSource:
             funding_interval_s=_int_or_none(get("funding_interval_s")),
             next_funding_ts=_int_or_none(get("next_funding_ts")),
             open_interest=_float(get("open_interest")),
+        )
+
+
+class NautilusSnapshotSource:
+    """Adapt a pinned Nautilus public event provider into collector receipts."""
+
+    def __init__(self, bridge: "PinnedNautilusBridge", symbol: str, event_provider: Callable[[], Any]) -> None:
+        self.bridge = bridge
+        self.venue = bridge.venue
+        self.symbol = symbol
+        self.event_provider = event_provider
+
+    def fetch(self, receive_ts: int | None = None) -> RawMarketEvent:
+        snapshot = self.bridge.market_snapshot(self.event_provider())
+        return RawMarketEvent(
+            venue=snapshot.venue,
+            symbol=self.symbol,
+            ts_exchange=snapshot.ts_exchange,
+            ts_receive=receive_ts or snapshot.ts_receive,
+            sequence=snapshot.sequence,
+            bid=snapshot.bid,
+            ask=snapshot.ask,
+            bid_qty=snapshot.bid_qty,
+            ask_qty=snapshot.ask_qty,
+            mark=snapshot.mark,
+            index=snapshot.index,
+            funding_rate=snapshot.funding_rate,
+            funding_interval_s=snapshot.funding_interval_s,
+            next_funding_ts=snapshot.next_funding_ts,
+            open_interest=snapshot.open_interest,
         )
 
 

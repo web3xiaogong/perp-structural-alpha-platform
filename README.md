@@ -21,6 +21,13 @@ python -m perp_alpha.cli run-paper --config configs/paper.example.yaml
 python -m pytest
 ```
 
+To build the pinned Nautilus Python/Rust package explicitly, use the optional
+extra (it is not installed by the default research environment):
+
+```powershell
+python -m pip install -e ".[nautilus-pinned]"
+```
+
 All future market datasets and durable ledger files must resolve under `E:\CryptoResearchDataLake` via `CRYPTO_RESEARCH_DATA_ROOT`; invalid or unwritable roots fail closed.
 
 `nautilus-status`, `replay-health`, and `canary-status` expose the pinned
