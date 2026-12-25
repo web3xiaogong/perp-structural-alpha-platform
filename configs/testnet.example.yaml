@@ -1,0 +1,37 @@
+{
+  "runtime": {
+    "mode": "TESTNET",
+    "enable_live_execution": false
+  },
+  "symbols": ["BTC-PERP"],
+  "fair": {
+    "contributors": ["binance", "hyperliquid"],
+    "minimum_contributors": 2,
+    "max_age_ms": 1000
+  },
+  "maker": {"venue": "lighter"},
+  "hedge": {"primary": "binance"},
+  "risk": {
+    "max_unhedged_notional": 50.0,
+    "max_unhedged_age_ms": 1500,
+    "max_order_notional": 50.0,
+    "max_unknown_commands": 0
+  },
+  "quote_policy": {"minimum_edge_bps": 5.0},
+  "execution": {
+    "adapter": "nautilus_pinned",
+    "enable_testnet": true,
+    "controlled_live_ack": false,
+    "canary_id": null
+  },
+  "storage": {
+    "data_root": "E:\\CryptoResearchDataLake",
+    "ledger_path": "health/perp_structural_alpha/testnet-ledger.sqlite3"
+  },
+  "admission": {
+    "min_cycles": 1000,
+    "min_sessions": 20,
+    "min_oos_sessions": 5,
+    "confidence_threshold": 0.95
+  }
+}

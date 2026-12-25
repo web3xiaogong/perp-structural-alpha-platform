@@ -1,0 +1,39 @@
+{
+  "runtime": {
+    "mode": "PAPER",
+    "enable_live_execution": false
+  },
+  "symbols": ["BTC-PERP"],
+  "fair": {
+    "contributors": ["binance", "hyperliquid"],
+    "minimum_contributors": 2,
+    "max_age_ms": 1000
+  },
+  "maker": {"venue": "lighter"},
+  "hedge": {"primary": "binance"},
+  "risk": {
+    "max_unhedged_notional": 100.0,
+    "max_unhedged_age_ms": 2000,
+    "max_order_notional": 100.0,
+    "max_unknown_commands": 0
+  },
+  "quote_policy": {"minimum_edge_bps": 5.0},
+  "execution": {
+    "adapter": "paper",
+    "enable_testnet": false,
+    "controlled_live_ack": false,
+    "canary_id": null,
+    "paper_fill_ratio": 1.0,
+    "paper_slippage_bps": 0.0
+  },
+  "storage": {
+    "data_root": "E:\\CryptoResearchDataLake",
+    "ledger_path": "health/perp_structural_alpha/paper-ledger.sqlite3"
+  },
+  "admission": {
+    "min_cycles": 1000,
+    "min_sessions": 20,
+    "min_oos_sessions": 5,
+    "confidence_threshold": 0.95
+  }
+}
